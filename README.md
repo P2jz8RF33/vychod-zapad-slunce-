@@ -2,6 +2,7 @@
 
 Jednoduchá PHP stránka, která vizualizuje aktuální polohu slunce na 24hodinové timeline, zobrazuje aktuální počasí, předpověď na celý den s grafem a přidává jemné animované pozadí podle počasí. Výchozí poloha je Praha, ale jedním kliknutím si stránka zjistí tvou skutečnou polohu z prohlížeče.
 
+![100% AI Vibecoded Slop](https://img.shields.io/badge/100%25-AI%20vibecoded%20slop-ff6347?logo=php&logoColor=white)
 ![PHP](https://img.shields.io/badge/PHP-8.0%2B-777BB4?logo=php&logoColor=white)
 ![Bootstrap](https://img.shields.io/badge/Bootstrap-5.3-7952B3?logo=bootstrap&logoColor=white)
 ![jQuery](https://img.shields.io/badge/jQuery-3.7-0769AD?logo=jquery&logoColor=white)
