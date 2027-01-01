@@ -76,7 +76,7 @@ $gradientCss = "linear-gradient(90deg, #0d1b4a 0%, #0d1b4a " . ($sr - $t) . "%, 
 
 $sunLeft = max(5, min(95, $currentPercent));
 
-// === PŘEDPOVĚĎ POČASÍ (Open-Meteo) - jen aktuální den ===
+// === PŘEDPOVĚĎ POČASÍ (Open-Meteo) ===
 $weather = null;
 $weatherError = null;
 $apiUrl = "https://api.open-meteo.com/v1/forecast?" . http_build_query([
@@ -84,7 +84,7 @@ $apiUrl = "https://api.open-meteo.com/v1/forecast?" . http_build_query([
     'longitude' => $lng,
     'hourly'    => 'temperature_2m,precipitation,cloud_cover,pressure_msl',
     'timezone'  => $tz,
-    'forecast_days' => 2 // necháme 2 pro jistotu, filtrujeme v JS
+    'forecast_days' => 2
 ]);
 
 $ctx = stream_context_create(['http' => ['timeout' => 5]]);
@@ -161,7 +161,6 @@ if ($raw !== false) {
         .time-label { font-size: 0.9rem; color: #00695c; font-weight: 600; }
         .time-value { font-size: 1.2rem; font-weight: 700; color: #004d40; }
 
-        /* Nadpis - tmavší žlutá */
         .title {
             color: #b8860b;
             font-weight: 700;
@@ -169,7 +168,6 @@ if ($raw !== false) {
         }
         .title i { color: #b8860b; }
 
-        /* Podnadpis na jednom řádku */
         .location-line {
             font-size: 1.05rem;
             color: #00695c;
@@ -185,7 +183,6 @@ if ($raw !== false) {
         .location-line #currentTime { font-family: 'Courier New', monospace; color: #004d40; }
         .location-line #timezoneInfo { font-size: 0.9rem; color: #00796b; font-weight: 500; }
 
-        /* Nadpis předpovědi */
         .weather-title {
             color: #00695c;
             font-weight: 600;
@@ -219,17 +216,9 @@ if ($raw !== false) {
         }
         .chart-container {
             position: relative;
-            height: 260px;
+            height: 280px;
             margin-top: 1rem;
         }
-        .chart-help {
-            font-size: 0.78rem;
-            color: #6c757d;
-            text-align: center;
-            margin-top: 0.75rem;
-            line-height: 1.5;
-        }
-        .chart-help i { color: #00796b; }
         .weather-error {
             font-size: 0.85rem;
             color: #00695c;
@@ -314,15 +303,6 @@ if ($raw !== false) {
 
                 <div class="chart-container">
                     <canvas id="weatherChart"></canvas>
-                </div>
-
-                <div class="chart-help">
-                    <i class="bi bi-info-circle"></i>
-                    <strong>Šedá plocha</strong> = oblačnost ·
-                    <strong>Modré sloupce</strong> = srážky ·
-                    <strong>Oranžová</strong> = teplota ·
-                    <strong>Zelená čárkovaná</strong> = tlak ·
-                    <strong>Oranžová svislá čára</strong> = aktuální čas
                 </div>
             </div>
 
@@ -427,7 +407,7 @@ if ($raw !== false) {
                 const { ctx, chartArea } = chart;
                 const clampedX = Math.max(chartArea.left, Math.min(chartArea.right, x));
 
-                // 1. Overlay pro minulost (bílá 25% → efektivní opacita dat ~75%)
+                // 1. Overlay pro minulost
                 ctx.save();
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
                 ctx.fillRect(chartArea.left, chartArea.top, clampedX - chartArea.left, chartArea.bottom - chartArea.top);
@@ -444,7 +424,7 @@ if ($raw !== false) {
                 ctx.stroke();
                 ctx.restore();
 
-                // 3. Malý popisek "teď" nad čárou
+                // 3. Popisek "teď" nad čárou
                 ctx.save();
                 ctx.fillStyle = 'rgba(255, 87, 34, 0.95)';
                 ctx.font = 'bold 10px sans-serif';
@@ -471,7 +451,6 @@ if ($raw !== false) {
             const clouds = hourly.cloud_cover || [];
             const press  = hourly.pressure_msl || [];
 
-            // === FILTROVÁNÍ JEN NA AKTUÁLNÍ DEN (00:00 - 24:00) ===
             const dayStart = currentData.dayStartTimestamp;
             const dayEnd = dayStart + 86400;
 
@@ -500,7 +479,6 @@ if ($raw !== false) {
             const sunriseIdx  = findNearestIndex(currentData.sunriseTimestamp);
             const noonIdx     = findNearestIndex(dayStart + 12 * 3600);
             const sunsetIdx   = findNearestIndex(currentData.sunsetTimestamp);
-            // Půlnoc = konec dne, najdi poslední dostupný bod
             const midnightIdx = fTimestamps.length ? fTimestamps.length - 1 : -1;
 
             function setSlot(prefix, idx) {
@@ -526,7 +504,6 @@ if ($raw !== false) {
             setSlot('Sunset',   sunsetIdx);
             setSlot('Midnight', midnightIdx);
 
-            // Vykreslení grafu
             const ctx = document.getElementById('weatherChart');
             if (!ctx) return;
 
@@ -605,13 +582,13 @@ if ($raw !== false) {
                     plugins: {
                         legend: {
                             display: true,
-                            position: 'top',
+                            position: 'bottom',  // ← LEGENDA POD GRAFEM
                             labels: {
                                 boxWidth: 12,
                                 font: { size: 11 },
                                 usePointStyle: true,
                                 pointStyle: 'circle',
-                                padding: 12
+                                padding: 14
                             }
                         },
                         tooltip: {
@@ -652,15 +629,11 @@ if ($raw !== false) {
                 }
             });
 
-            // Uložit data pro výpočet pozice aktuálního času
             weatherChart.$filteredTimestamps = fTimestamps;
-
-            // Vypočítat a nastavit pozici aktuálního času
             weatherChart.$currentTimeX = computeCurrentTimeX(weatherChart);
             weatherChart.update('none');
         }
 
-        // Výpočet X pozice aktuálního času v grafu (s interpolací)
         function computeCurrentTimeX(chart) {
             const timestamps = chart.$filteredTimestamps;
             if (!timestamps || !timestamps.length) return null;
@@ -671,15 +644,12 @@ if ($raw !== false) {
 
             const currentTs = Math.floor(Date.now() / 1000);
 
-            // Před prvním bodem
             if (currentTs < timestamps[0]) return data[0].x;
 
-            // Za posledním bodem
             if (currentTs >= timestamps[timestamps.length - 1]) {
                 return data[data.length - 1].x;
             }
 
-            // Najdi dva body kolem aktuálního času
             for (let i = 0; i < timestamps.length - 1; i++) {
                 if (timestamps[i] <= currentTs && currentTs <= timestamps[i + 1]) {
                     const t1 = timestamps[i], t2 = timestamps[i + 1];
@@ -695,7 +665,6 @@ if ($raw !== false) {
             setInterval(tick, 1000);
             renderWeather();
 
-            // Každou minutu aktualizovat pozici čáry aktuálního času
             setInterval(() => {
                 if (weatherChart && weatherChart.$filteredTimestamps) {
                     weatherChart.$currentTimeX = computeCurrentTimeX(weatherChart);
