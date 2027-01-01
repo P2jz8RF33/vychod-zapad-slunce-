@@ -118,16 +118,17 @@ if ($raw !== false) {
             background: rgba(255, 255, 255, 0.92);
             backdrop-filter: blur(10px);
             border-radius: 20px;
-            box-shadow: 0 10px 30px rgba(0, 150, 136, 0.2);
             border: 1px solid rgba(255, 255, 255, 0.5);
+            box-shadow:
+                0 12px 32px rgba(0, 105, 92, 0.25),
+                0 4px 12px rgba(0, 0, 0, 0.12);
         }
         .progress-container {
             position: relative;
             height: 30px;
             background: #e0e0e0;
             border-radius: 15px;
-            /* overflow: visible (výchozí) – ikona slunce/měsíce není ořezaná */
-            margin: 1.75rem 0 1rem 0; /* větší horní mezera kvůli přesahu ikony */
+            margin: 1.75rem 0 1rem 0;
             box-shadow: inset 0 2px 5px rgba(0,0,0,0.1);
         }
         .progress-bar-gradient {
@@ -182,14 +183,6 @@ if ($raw !== false) {
         .location-line .sep { color: #b2dfdb; font-weight: 400; }
         .location-line #currentTime { font-family: 'Courier New', monospace; color: #004d40; }
         .location-line #timezoneInfo { font-size: 0.9rem; color: #00796b; font-weight: 500; }
-
-        .weather-title {
-            color: #00695c;
-            font-weight: 600;
-            font-size: 1rem;
-            text-align: center;
-            margin-bottom: 0.75rem;
-        }
 
         .weather-slot { text-align: center; }
         .weather-slot .slot-time {
@@ -268,7 +261,6 @@ if ($raw !== false) {
 
             <!-- PŘEDPOVĚĎ POČASÍ -->
             <div id="weatherSection">
-                <h6 class="weather-title"><i class="bi bi-cloud-sun me-1"></i>Předpověď:</h6>
 
                 <?php if ($weatherError): ?>
                     <div class="weather-error"><?php echo htmlspecialchars($weatherError); ?></div>
