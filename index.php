@@ -49,7 +49,7 @@ $weatherError = null;
 $apiUrl = "https://api.open-meteo.com/v1/forecast?" . http_build_query([
     'latitude'  => $lat,
     'longitude' => $lng,
-    'hourly'    => 'temperature_2m,precipitation,cloud_cover,pressure_msl',
+    'hourly'    => 'temperature_2m,precipitation,cloud_cover,pressure_msl,weather_code',
     'current'   => 'temperature_2m,weather_code,is_day,cloud_cover,precipitation',
     'timezone'  => $tz,
     'forecast_days' => 2
@@ -69,39 +69,55 @@ if ($raw !== false) {
 }
 
 // === TESTOVACÍ OVERRIDE: ?pocasi=jasno|polojasno|zatazeno|mlha|dest|snih|bourka ===
-if (!empty($_GET['pocasi']) && $weather) {
-    $testMap = [
-        'jasno'     => ['code' => 0,  'cloud' => 0,   'precip' => 0],
-        'polojasno' => ['code' => 1,  'cloud' => 45,  'precip' => 0],
-        'zatazeno'  => ['code' => 3,  'cloud' => 100, 'precip' => 0],
-        'mlha'      => ['code' => 45, 'cloud' => 85,  'precip' => 0],
-        'dest'      => ['code' => 63, 'cloud' => 95,  'precip' => 3.2],
-        'snih'      => ['code' => 73, 'cloud' => 92,  'precip' => 1.8],
-        'bourka'    => ['code' => 95, 'cloud' => 98,  'precip' => 7.5],
-    ];
-    $key = mb_strtolower(trim($_GET['pocasi']));
+$testMap = [
+    'jasno'     => ['code' => 0,  'cloud' => 0,   'precip' => 0],
+    'polojasno' => ['code' => 1,  'cloud' => 45,  'precip' => 0],
+    'zatazeno'  => ['code' => 3,  'cloud' => 100, 'precip' => 0],
+    'mlha'      => ['code' => 45, 'cloud' => 85,  'precip' => 0],
+    'dest'      => ['code' => 63, 'cloud' => 95,  'precip' => 3.2],
+    'snih'      => ['code' => 73, 'cloud' => 92,  'precip' => 1.8],
+    'bourka'    => ['code' => 95, 'cloud' => 98,  'precip' => 7.5],
+];
+
+$testInput = $_GET['pocasi'] ?? null;
+$testOverrideApplied = null;
+$testOverrideData = null;
+$testInvalid = false;
+
+if ($testInput !== null && $testInput !== '' && $weather) {
+    $key = mb_strtolower(trim($testInput));
     if (isset($testMap[$key])) {
         $t = $testMap[$key];
+        $testOverrideApplied = $key;
+        $testOverrideData = $t;
+
+        // 1) Aktuální počasí
         $weather['current']['weather_code']  = $t['code'];
         $weather['current']['cloud_cover']   = $t['cloud'];
         $weather['current']['precipitation'] = $t['precip'];
 
-        if (isset($weather['hourly']['cloud_cover'])) {
+        // 2) Hodinová data (z těch se kreslí graf a sloty)
+        if (isset($weather['hourly']['cloud_cover']) && is_array($weather['hourly']['cloud_cover'])) {
             $weather['hourly']['cloud_cover'] = array_fill(0, count($weather['hourly']['cloud_cover']), $t['cloud']);
         }
-        if (isset($weather['hourly']['precipitation'])) {
+        if (isset($weather['hourly']['precipitation']) && is_array($weather['hourly']['precipitation'])) {
             $weather['hourly']['precipitation'] = array_fill(0, count($weather['hourly']['precipitation']), $t['precip']);
         }
+        if (isset($weather['hourly']['weather_code']) && is_array($weather['hourly']['weather_code'])) {
+            $weather['hourly']['weather_code'] = array_fill(0, count($weather['hourly']['weather_code']), $t['code']);
+        }
+    } else {
+        $testInvalid = true;
     }
 }
 
-// Cloud factor (0 = jasno, 1 = 100% zataženo)
+// Cloud factor
 $cloudFactor = 0;
 if ($weather && isset($weather['current']['cloud_cover'])) {
     $cloudFactor = $weather['current']['cloud_cover'] / 100;
 }
 
-// Day factor pro plynulý přechod pozadí (±5 min od východu/západu)
+// Day factor
 $transitionWindow = 300;
 $dayFactor = 0;
 if ($now < $sunriseTimestamp - $transitionWindow) {
@@ -155,35 +171,20 @@ $sunLeft = max(5, min(95, $currentPercent));
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
-        html, body {
-            min-height: 100%;
-        }
+        html, body { min-height: 100%; }
         body {
             min-height: 100vh;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             overflow-x: hidden;
         }
-        body.bg-ready {
-            transition: background-color 5s ease;
-        }
+        body.bg-ready { transition: background-color 5s ease; }
 
-        #weatherCanvas {
-            position: fixed;
-            inset: 0;
-            z-index: 0;
-            pointer-events: none;
-        }
+        #weatherCanvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
         #lightningFlash {
-            position: fixed;
-            inset: 0;
-            z-index: 0;
-            pointer-events: none;
-            background: white;
-            opacity: 0;
+            position: fixed; inset: 0; z-index: 0; pointer-events: none;
+            background: white; opacity: 0;
         }
-        #lightningFlash.flash {
-            animation: lightningFlash 0.7s ease-out;
-        }
+        #lightningFlash.flash { animation: lightningFlash 0.7s ease-out; }
         @keyframes lightningFlash {
             0%   { opacity: 0; }
             5%   { opacity: 0.7; }
@@ -192,155 +193,73 @@ $sunLeft = max(5, min(95, $currentPercent));
             100% { opacity: 0; }
         }
 
-        /* Tlačítko pro přepnutí animace pozadí */
         #animToggle {
-            position: fixed;
-            bottom: 16px;
-            right: 16px;
-            z-index: 100;
-            width: 40px;
-            height: 40px;
-            border-radius: 50%;
+            position: fixed; bottom: 16px; right: 16px; z-index: 100;
+            width: 40px; height: 40px; border-radius: 50%;
             border: 1px solid rgba(255, 255, 255, 0.3);
             background: rgba(255, 255, 255, 0.15);
             color: rgba(255, 255, 255, 0.9);
             backdrop-filter: blur(8px);
             -webkit-backdrop-filter: blur(8px);
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 18px;
-            transition: opacity 0.25s ease, background 0.25s ease, transform 0.25s ease;
-            opacity: 0.75;
-            padding: 0;
-            line-height: 1;
+            cursor: pointer; display: flex; align-items: center; justify-content: center;
+            font-size: 18px; transition: opacity 0.25s ease, background 0.25s ease, transform 0.25s ease;
+            opacity: 0.75; padding: 0; line-height: 1;
         }
-        #animToggle:hover {
-            opacity: 1;
-            background: rgba(255, 255, 255, 0.28);
-            transform: scale(1.08);
-        }
-        #animToggle.off {
-            opacity: 0.35;
-            color: rgba(255, 255, 255, 0.5);
-        }
+        #animToggle:hover { opacity: 1; background: rgba(255, 255, 255, 0.28); transform: scale(1.08); }
+        #animToggle.off { opacity: 0.35; color: rgba(255, 255, 255, 0.5); }
 
-        .container {
-            position: relative;
-            z-index: 1;
-        }
-
+        .container { position: relative; z-index: 1; }
         .sun-card {
             background: rgba(255, 255, 255, 0.92);
             backdrop-filter: blur(10px);
             border-radius: 20px;
             border: 1px solid rgba(255, 255, 255, 0.5);
-            box-shadow:
-                0 12px 32px rgba(0, 105, 92, 0.25),
-                0 4px 12px rgba(0, 0, 0, 0.12);
+            box-shadow: 0 12px 32px rgba(0, 105, 92, 0.25), 0 4px 12px rgba(0, 0, 0, 0.12);
         }
         .progress-container {
-            position: relative;
-            height: 30px;
-            background: #e0e0e0;
-            border-radius: 15px;
-            margin: 1.75rem 0 1rem 0;
-            box-shadow: inset 0 2px 5px rgba(0,0,0,0.1);
+            position: relative; height: 30px; background: #e0e0e0; border-radius: 15px;
+            margin: 1.75rem 0 1rem 0; box-shadow: inset 0 2px 5px rgba(0,0,0,0.1);
         }
         .progress-bar-gradient {
-            height: 100%;
-            width: 100%;
-            border-radius: 15px;
+            height: 100%; width: 100%; border-radius: 15px;
             box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
         }
         .sun-icon {
-            position: absolute;
-            top: 50%;
-            transform: translate(-50%, -50%);
-            width: 50px;
-            height: 50px;
-            border-radius: 50%;
+            position: absolute; top: 50%; transform: translate(-50%, -50%);
+            width: 50px; height: 50px; border-radius: 50%;
             border: 2px solid rgba(255, 255, 255, 0.6);
             background: radial-gradient(circle, #fff9c4, #ffb300);
             box-shadow: 0 0 20px #ffd54f, 0 0 40px #ffb300, 0 2px 8px rgba(0,0,0,0.3);
             transition: left 0.5s ease, background 1s ease, box-shadow 1s ease;
-            z-index: 10;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 26px;
-            color: #fff;
+            z-index: 10; display: flex; align-items: center; justify-content: center;
+            font-size: 26px; color: #fff;
         }
         .sun-icon.night {
             background: radial-gradient(circle, #ffffff, #90a4ae);
             box-shadow: 0 0 15px #cfd8dc, 0 0 30px #90a4ae, 0 2px 8px rgba(0,0,0,0.3);
         }
-
         .time-label { font-size: 0.9rem; color: #00695c; font-weight: 600; }
         .time-value { font-size: 1.2rem; font-weight: 700; color: #004d40; }
-
-        .title {
-            color: #b8860b;
-            font-weight: 700;
-            letter-spacing: 1px;
-        }
+        .title { color: #b8860b; font-weight: 700; letter-spacing: 1px; }
         .title i { color: #b8860b; }
-
         .location-line {
-            font-size: 1.05rem;
-            color: #00695c;
-            font-weight: 600;
-            margin-bottom: 0;
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
-            align-items: center;
-            gap: 0.5rem;
+            font-size: 1.05rem; color: #00695c; font-weight: 600; margin-bottom: 0;
+            display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem;
         }
         .location-line .sep { color: #b2dfdb; font-weight: 400; }
         .location-line #currentTime { font-family: 'Courier New', monospace; color: #004d40; }
         .location-line #timezoneInfo { font-size: 0.9rem; color: #00796b; font-weight: 500; }
-
         .weather-slot { text-align: center; }
         .weather-slot .slot-time {
-            font-size: 0.75rem;
-            color: #00796b;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            margin-bottom: 2px;
+            font-size: 0.75rem; color: #00796b; text-transform: uppercase;
+            letter-spacing: 0.5px; margin-bottom: 2px;
         }
-        .weather-slot .slot-temp {
-            font-size: 1.25rem;
-            font-weight: 700;
-            color: #004d40;
-            line-height: 1.1;
-        }
-        .weather-slot .slot-cloud {
-            font-size: 0.75rem;
-            color: #546e7a;
-        }
-        .weather-slot .slot-precip {
-            font-size: 0.8rem;
-            color: #0277bd;
-            font-weight: 600;
-        }
-        .chart-container {
-            position: relative;
-            height: 280px;
-            margin-top: 1rem;
-        }
-        .weather-error {
-            font-size: 0.85rem;
-            color: #00695c;
-            text-align: center;
-            padding: 0.75rem;
-        }
-        .weather-separator {
-            border: 0;
-            border-top: 1px solid rgba(0, 105, 92, 0.15);
-            margin: 1.25rem 0;
-        }
+        .weather-slot .slot-temp { font-size: 1.25rem; font-weight: 700; color: #004d40; line-height: 1.1; }
+        .weather-slot .slot-cloud { font-size: 0.75rem; color: #546e7a; }
+        .weather-slot .slot-precip { font-size: 0.8rem; color: #0277bd; font-weight: 600; }
+        .chart-container { position: relative; height: 280px; margin-top: 1rem; }
+        .weather-error { font-size: 0.85rem; color: #00695c; text-align: center; padding: 0.75rem; }
+        .weather-separator { border: 0; border-top: 1px solid rgba(0, 105, 92, 0.15); margin: 1.25rem 0; }
     </style>
 </head>
 <body style="background-color: <?= $bodyBg ?>;">
@@ -381,7 +300,6 @@ $sunLeft = max(5, min(95, $currentPercent));
             <hr class="weather-separator">
 
             <div id="weatherSection">
-
                 <?php if ($weatherError): ?>
                     <div class="weather-error"><?php echo htmlspecialchars($weatherError); ?></div>
                 <?php endif; ?>
@@ -430,7 +348,6 @@ $sunLeft = max(5, min(95, $currentPercent));
         </div>
     </div>
 
-    <!-- Tlačítko pro přepnutí animace pozadí -->
     <button id="animToggle" title="Přepnout animaci pozadí" type="button" aria-label="Přepnout animaci pozadí">
         <i class="bi bi-stars"></i>
     </button>
@@ -438,6 +355,10 @@ $sunLeft = max(5, min(95, $currentPercent));
     <script>
         window.__WEATHER__ = <?php echo $weather ? json_encode($weather, JSON_UNESCAPED_UNICODE) : 'null'; ?>;
         window.__WEATHER_ERROR__ = <?php echo $weatherError ? json_encode($weatherError) : 'null'; ?>;
+        window.__TEST_MAP__ = <?php echo json_encode($testMap, JSON_UNESCAPED_UNICODE); ?>;
+        window.__TEST_OVERRIDE__ = <?php echo $testOverrideApplied ? json_encode(['key' => $testOverrideApplied, 'data' => $testOverrideData], JSON_UNESCAPED_UNICODE) : 'null'; ?>;
+        window.__TEST_INPUT__ = <?php echo json_encode($testInput, JSON_UNESCAPED_UNICODE); ?>;
+        window.__TEST_INVALID__ = <?php echo $testInvalid ? 'true' : 'false'; ?>;
     </script>
 
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
@@ -463,12 +384,32 @@ $sunLeft = max(5, min(95, $currentPercent));
         const currentWeather = (window.__WEATHER__ && window.__WEATHER__.current) || {
             weather_code: 0,
             is_day: 1,
-            cloud_cover: 0
+            cloud_cover: 0,
+            precipitation: 0
         };
 
+        // Pomocná funkce: je kód mokrý (déšť, mrholení, sníh, bouřka)?
+        function isWetCode(code) {
+            if (!code && code !== 0) return false;
+            return (code >= 51 && code <= 67) ||
+                   (code >= 71 && code <= 77) ||
+                   (code >= 80 && code <= 86) ||
+                   (code >= 95 && code <= 99);
+        }
+
+        // === DEBUG LOGY ===
+        const urlPocasi = new URLSearchParams(location.search).get('pocasi');
+        console.log('[weather] URL ?pocasi =', JSON.stringify(urlPocasi),
+            '| validní?', window.__TEST_OVERRIDE__ ? 'ANO' : (window.__TEST_INVALID__ ? 'NE – neznámý klíč' : 'NE – není zadáno'));
+        console.log('[weather] Test map (?pocasi=):', window.__TEST_MAP__);
+        if (window.__TEST_OVERRIDE__) {
+            console.log('[weather] Test override applied:', window.__TEST_OVERRIDE__);
+        } else {
+            console.log('[weather] Žádný test override (použita reálná data z API).');
+        }
+        console.log('[weather] Current weather (po override):', currentWeather);
+
         // === STAV ANIMACE ===
-        // Priorita: URL (?anim=1/0) > localStorage > výchozí (zapnuto)
-        // prefers-reduced-motion je jen informativní, animaci nevypíná – uživatel ji může vypnout tlačítkem
         const urlAnimParam = new URLSearchParams(location.search).get('anim');
         const savedAnim = localStorage.getItem('weatherAnim');
         const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -477,10 +418,10 @@ $sunLeft = max(5, min(95, $currentPercent));
         if (urlAnimParam === '1') animEnabled = true;
         else if (urlAnimParam === '0') animEnabled = false;
         else if (savedAnim !== null) animEnabled = savedAnim === '1';
-        else animEnabled = true; // výchozí = animovat
+        else animEnabled = true;
 
         console.info('[weather] Animace pozadí:', animEnabled ? 'ZAPNUTÁ' : 'VYPNUTÁ',
-            '| prefers-reduced-motion v systému:', prefersReduced,
+            '| prefers-reduced-motion:', prefersReduced,
             '| URL ?anim:', urlAnimParam,
             '| localStorage:', savedAnim);
 
@@ -514,9 +455,7 @@ $sunLeft = max(5, min(95, $currentPercent));
                     this.drawStatic();
                 } else {
                     this.start();
-                    if (this.type === 'thunderstorm') {
-                        this.scheduleFlash();
-                    }
+                    if (this.type === 'thunderstorm') this.scheduleFlash();
                 }
             }
 
@@ -536,24 +475,76 @@ $sunLeft = max(5, min(95, $currentPercent));
 
             initParticles() {
                 this.particles = [];
-                const w = this.width;
-                const h = this.height;
+                const w = this.width, h = this.height;
                 const isMobile = w < 768;
 
                 switch (this.type) {
-                    case 'rain':
-                    case 'thunderstorm': {
-                        const count = this.type === 'thunderstorm'
-                            ? (isMobile ? 120 : 260)
-                            : (isMobile ? 90 : 200);
+                    case 'drizzle': {
+                        const count = isMobile ? 20 : 40;
                         for (let i = 0; i < count; i++) {
                             this.particles.push({
                                 x: Math.random() * w,
                                 y: Math.random() * h,
-                                len: 12 + Math.random() * 20,
-                                speed: 9 + Math.random() * 9,
-                                opacity: 0.4 + Math.random() * 0.45,
+                                len: 5 + Math.random() * 6,
+                                speed: 5 + Math.random() * 4,
+                                opacity: 0.22 + Math.random() * 0.25,
+                                wind: (Math.random() - 0.5) * 1.2
+                            });
+                        }
+                        break;
+                    }
+                    case 'rain-light': {
+                        const count = isMobile ? 40 : 80;
+                        for (let i = 0; i < count; i++) {
+                            this.particles.push({
+                                x: Math.random() * w,
+                                y: Math.random() * h,
+                                len: 9 + Math.random() * 10,
+                                speed: 7 + Math.random() * 6,
+                                opacity: 0.3 + Math.random() * 0.35,
+                                wind: (Math.random() - 0.5) * 1.5
+                            });
+                        }
+                        break;
+                    }
+                    case 'rain': {
+                        const count = isMobile ? 75 : 150;
+                        for (let i = 0; i < count; i++) {
+                            this.particles.push({
+                                x: Math.random() * w,
+                                y: Math.random() * h,
+                                len: 13 + Math.random() * 15,
+                                speed: 10 + Math.random() * 7,
+                                opacity: 0.4 + Math.random() * 0.4,
                                 wind: (Math.random() - 0.5) * 1.8
+                            });
+                        }
+                        break;
+                    }
+                    case 'rain-heavy': {
+                        const count = isMobile ? 130 : 260;
+                        for (let i = 0; i < count; i++) {
+                            this.particles.push({
+                                x: Math.random() * w,
+                                y: Math.random() * h,
+                                len: 16 + Math.random() * 18,
+                                speed: 13 + Math.random() * 9,
+                                opacity: 0.5 + Math.random() * 0.4,
+                                wind: (Math.random() - 0.5) * 2.2
+                            });
+                        }
+                        break;
+                    }
+                    case 'thunderstorm': {
+                        const count = isMobile ? 130 : 270;
+                        for (let i = 0; i < count; i++) {
+                            this.particles.push({
+                                x: Math.random() * w,
+                                y: Math.random() * h,
+                                len: 16 + Math.random() * 20,
+                                speed: 13 + Math.random() * 10,
+                                opacity: 0.5 + Math.random() * 0.45,
+                                wind: (Math.random() - 0.5) * 2.5
                             });
                         }
                         break;
@@ -626,10 +617,13 @@ $sunLeft = max(5, min(95, $currentPercent));
                 if (!this.ctx) return;
                 this.ctx.clearRect(0, 0, this.width, this.height);
                 switch (this.type) {
+                    case 'drizzle':
+                    case 'rain-light':
                     case 'rain':
+                    case 'rain-heavy':
                     case 'thunderstorm':
                         this.ctx.lineCap = 'round';
-                        this.ctx.lineWidth = 1.4;
+                        this.ctx.lineWidth = this.type === 'drizzle' ? 1 : 1.4;
                         for (const p of this.particles) {
                             this.ctx.strokeStyle = `rgba(180, 205, 235, ${p.opacity})`;
                             this.ctx.beginPath();
@@ -656,12 +650,8 @@ $sunLeft = max(5, min(95, $currentPercent));
                             this.ctx.fill();
                         }
                         break;
-                    case 'cloudy':
-                        this.drawClouds(0);
-                        break;
-                    case 'fog':
-                        this.drawBlobs(0, '230, 235, 240');
-                        break;
+                    case 'cloudy': this.drawClouds(0); break;
+                    case 'fog': this.drawBlobs(0, '230, 235, 240'); break;
                 }
             }
 
@@ -674,10 +664,7 @@ $sunLeft = max(5, min(95, $currentPercent));
 
             stop() {
                 this.running = false;
-                if (this.flashTimeout) {
-                    clearTimeout(this.flashTimeout);
-                    this.flashTimeout = null;
-                }
+                if (this.flashTimeout) { clearTimeout(this.flashTimeout); this.flashTimeout = null; }
             }
 
             scheduleFlash() {
@@ -699,43 +686,30 @@ $sunLeft = max(5, min(95, $currentPercent));
 
             animate() {
                 if (!this.running) return;
-
                 const now = performance.now();
                 const dt = Math.min(now - this.lastTime, 50);
                 this.lastTime = now;
                 const speedFactor = dt / 16.67;
-
                 this.ctx.clearRect(0, 0, this.width, this.height);
-
                 switch (this.type) {
+                    case 'drizzle':
+                    case 'rain-light':
                     case 'rain':
+                    case 'rain-heavy':
                     case 'thunderstorm':
-                        this.drawRain(speedFactor);
-                        break;
-                    case 'snow':
-                        this.drawSnow(speedFactor);
-                        break;
-                    case 'clear-night':
-                        this.drawStars(speedFactor);
-                        break;
-                    case 'cloudy':
-                        this.drawClouds(speedFactor);
-                        break;
-                    case 'fog':
-                        this.drawBlobs(speedFactor, '230, 235, 240');
-                        break;
+                        this.drawRain(speedFactor); break;
+                    case 'snow': this.drawSnow(speedFactor); break;
+                    case 'clear-night': this.drawStars(speedFactor); break;
+                    case 'cloudy': this.drawClouds(speedFactor); break;
+                    case 'fog': this.drawBlobs(speedFactor, '230, 235, 240'); break;
                 }
-
                 requestAnimationFrame(() => this.animate());
             }
 
             drawRain(speedFactor) {
-                const w = this.width;
-                const h = this.height;
-
+                const w = this.width, h = this.height;
                 this.ctx.lineCap = 'round';
-                this.ctx.lineWidth = 1.4;
-
+                this.ctx.lineWidth = this.type === 'drizzle' ? 1 : 1.4;
                 for (const p of this.particles) {
                     this.ctx.strokeStyle = `rgba(180, 205, 235, ${p.opacity})`;
                     this.ctx.beginPath();
@@ -745,37 +719,25 @@ $sunLeft = max(5, min(95, $currentPercent));
 
                     p.y += p.speed * speedFactor;
                     p.x += p.wind * speedFactor * 0.5;
-
-                    if (p.y > h) {
-                        p.y = -p.len;
-                        p.x = Math.random() * w;
-                    }
+                    if (p.y > h) { p.y = -p.len; p.x = Math.random() * w; }
                     if (p.x < -20) p.x = w + 20;
                     if (p.x > w + 20) p.x = -20;
                 }
             }
 
             drawSnow(speedFactor) {
-                const w = this.width;
-                const h = this.height;
-
+                const w = this.width, h = this.height;
                 for (const p of this.particles) {
                     p.swayPhase += p.swaySpeed * speedFactor;
                     const x = p.x + Math.sin(p.swayPhase) * p.swayAmp * 8;
-
                     this.ctx.fillStyle = this.isDay
                         ? `rgba(200, 210, 220, ${p.opacity})`
                         : `rgba(255, 255, 255, ${p.opacity})`;
                     this.ctx.beginPath();
                     this.ctx.arc(x, p.y, p.r, 0, Math.PI * 2);
                     this.ctx.fill();
-
                     p.y += p.speed * speedFactor;
-
-                    if (p.y > h + 5) {
-                        p.y = -5;
-                        p.x = Math.random() * w;
-                    }
+                    if (p.y > h + 5) { p.y = -5; p.x = Math.random() * w; }
                 }
             }
 
@@ -783,7 +745,6 @@ $sunLeft = max(5, min(95, $currentPercent));
                 for (const p of this.particles) {
                     p.twinklePhase += p.twinkleSpeed * speedFactor;
                     const opacity = p.baseOpacity * (0.6 + 0.4 * Math.sin(p.twinklePhase));
-
                     this.ctx.fillStyle = `rgba(255, 255, 255, ${opacity})`;
                     this.ctx.beginPath();
                     this.ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -792,20 +753,16 @@ $sunLeft = max(5, min(95, $currentPercent));
             }
 
             drawClouds(speedFactor) {
-                const w = this.width;
-                const h = this.height;
+                const w = this.width, h = this.height;
                 const color = this.isDay ? '90, 105, 130' : '165, 180, 210';
-
                 for (const p of this.particles) {
                     this.ctx.save();
                     this.ctx.shadowColor = `rgba(${color}, ${p.opacity})`;
                     this.ctx.shadowBlur = 35;
                     this.ctx.fillStyle = `rgba(${color}, ${p.opacity})`;
-
                     this.ctx.beginPath();
                     this.ctx.ellipse(p.x, p.y, p.r, p.r * 0.52, 0, 0, Math.PI * 2);
                     this.ctx.fill();
-
                     for (const off of p.puffOffsets) {
                         this.ctx.beginPath();
                         this.ctx.ellipse(
@@ -817,9 +774,7 @@ $sunLeft = max(5, min(95, $currentPercent));
                         );
                         this.ctx.fill();
                     }
-
                     this.ctx.restore();
-
                     if (speedFactor > 0) {
                         p.x += p.speed * speedFactor;
                         if (p.x - p.r * 1.8 > w) {
@@ -831,9 +786,7 @@ $sunLeft = max(5, min(95, $currentPercent));
             }
 
             drawBlobs(speedFactor, rgb) {
-                const w = this.width;
-                const h = this.height;
-
+                const w = this.width, h = this.height;
                 for (const p of this.particles) {
                     const gradient = this.ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
                     gradient.addColorStop(0, `rgba(${rgb}, ${p.opacity})`);
@@ -842,42 +795,36 @@ $sunLeft = max(5, min(95, $currentPercent));
                     this.ctx.beginPath();
                     this.ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
                     this.ctx.fill();
-
                     if (speedFactor > 0) {
                         p.x += p.speed * speedFactor;
-                        if (p.x - p.r > w) {
-                            p.x = -p.r;
-                            p.y = Math.random() * h * 0.7;
-                        }
+                        if (p.x - p.r > w) { p.x = -p.r; p.y = Math.random() * h * 0.7; }
                     }
                 }
             }
         }
 
-        function initWeatherEffects(weatherCode, isDay) {
-            let effect = 'clear-day';
+        function weatherCodeToEffect(weatherCode, isDay) {
+            if (weatherCode >= 95) return 'thunderstorm';
+            if ((weatherCode >= 71 && weatherCode <= 77) || weatherCode === 85 || weatherCode === 86) return 'snow';
+            if (weatherCode >= 51 && weatherCode <= 57) return 'drizzle';
+            if (weatherCode === 61) return 'rain-light';
+            if (weatherCode === 63 || weatherCode === 80 || weatherCode === 81) return 'rain';
+            if ((weatherCode >= 65 && weatherCode <= 67) || weatherCode === 82) return 'rain-heavy';
+            if (weatherCode === 45 || weatherCode === 48) return 'fog';
+            if (weatherCode >= 2) return 'cloudy';
+            if (!isDay) return 'clear-night';
+            return 'clear-day';
+        }
 
-            if (weatherCode >= 95) {
-                effect = 'thunderstorm';
-            } else if ((weatherCode >= 71 && weatherCode <= 77) || weatherCode === 85 || weatherCode === 86) {
-                effect = 'snow';
-            } else if ((weatherCode >= 51 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82)) {
-                effect = 'rain';
-            } else if (weatherCode === 45 || weatherCode === 48) {
-                effect = 'fog';
-            } else if (weatherCode >= 2) {
-                effect = 'cloudy';
-            } else if (!isDay) {
-                effect = 'clear-night';
-            }
+        function initWeatherEffects(weatherCode, isDay) {
+            const effect = weatherCodeToEffect(weatherCode, isDay);
+
+            console.log('[weather] Efekt pozadí:', effect, '| weather_code:', weatherCode, '| is_day:', isDay);
 
             const canvas = document.getElementById('weatherCanvas');
             if (!canvas) return;
 
-            if (weatherEffects) {
-                weatherEffects.stop();
-                weatherEffects = null;
-            }
+            if (weatherEffects) { weatherEffects.stop(); weatherEffects = null; }
 
             if (effect === 'clear-day') {
                 const ctx = canvas.getContext('2d');
@@ -890,16 +837,13 @@ $sunLeft = max(5, min(95, $currentPercent));
         }
 
         function computeDayFactor(now, data) {
-            const sunrise = data.sunriseTimestamp;
-            const sunset  = data.sunsetTimestamp;
+            const sunrise = data.sunriseTimestamp, sunset = data.sunsetTimestamp;
             if (now < sunrise - transitionWindow) return 0;
             if (now > sunset + transitionWindow)  return 0;
             if (now >= sunrise - transitionWindow && now <= sunrise + transitionWindow) {
                 return (now - (sunrise - transitionWindow)) / (2 * transitionWindow);
             }
-            if (now > sunrise + transitionWindow && now < sunset - transitionWindow) {
-                return 1;
-            }
+            if (now > sunrise + transitionWindow && now < sunset - transitionWindow) return 1;
             if (now >= sunset - transitionWindow && now <= sunset + transitionWindow) {
                 return 1 - ((now - (sunset - transitionWindow)) / (2 * transitionWindow));
             }
@@ -908,30 +852,24 @@ $sunLeft = max(5, min(95, $currentPercent));
 
         function computeBodyBg(now, data) {
             const df = computeDayFactor(now, data);
-
             let cf = 0;
             if (window.__WEATHER__ && window.__WEATHER__.current &&
                 typeof window.__WEATHER__.current.cloud_cover === 'number') {
                 cf = window.__WEATHER__.current.cloud_cover / 100;
             }
-
             const nightClear  = [11, 26, 58];
             const nightCloudy = [28, 34, 48];
             const dayClear    = [224, 247, 250];
             const dayCloudy   = [185, 195, 205];
-
             const nightR = nightClear[0] + (nightCloudy[0] - nightClear[0]) * cf;
             const nightG = nightClear[1] + (nightCloudy[1] - nightClear[1]) * cf;
             const nightB = nightClear[2] + (nightCloudy[2] - nightClear[2]) * cf;
-
             const dayR = dayClear[0] + (dayCloudy[0] - dayClear[0]) * cf;
             const dayG = dayClear[1] + (dayCloudy[1] - dayClear[1]) * cf;
             const dayB = dayClear[2] + (dayCloudy[2] - dayClear[2]) * cf;
-
             const r = Math.round(nightR + (dayR - nightR) * df);
             const g = Math.round(nightG + (dayG - nightG) * df);
             const b = Math.round(nightB + (dayB - nightB) * df);
-
             return `rgb(${r}, ${g}, ${b})`;
         }
 
@@ -945,10 +883,7 @@ $sunLeft = max(5, min(95, $currentPercent));
 
         function tick() {
             const now = Math.floor(Date.now() / 1000);
-            if (now >= currentData.dayStartTimestamp + 86400) {
-                location.reload();
-                return;
-            }
+            if (now >= currentData.dayStartTimestamp + 86400) { location.reload(); return; }
             const percent = Math.max(0, Math.min(100, ((now - currentData.dayStartTimestamp) / 86400) * 100));
             const sunLeft = Math.max(5, Math.min(95, percent));
             $('#sunIcon').css('left', sunLeft + '%');
@@ -960,11 +895,8 @@ $sunLeft = max(5, min(95, $currentPercent));
             $('body').css('background-color', computeBodyBg(now, currentData));
 
             const nowDate = new Date();
-            try {
-                $('#currentTime').text(nowDate.toLocaleTimeString('cs-CZ', { timeZone: currentData.tz }));
-            } catch (e) {
-                $('#currentTime').text(nowDate.toLocaleTimeString('cs-CZ'));
-            }
+            try { $('#currentTime').text(nowDate.toLocaleTimeString('cs-CZ', { timeZone: currentData.tz })); }
+            catch (e) { $('#currentTime').text(nowDate.toLocaleTimeString('cs-CZ')); }
         }
 
         const pastOverlayPlugin = {
@@ -972,7 +904,6 @@ $sunLeft = max(5, min(95, $currentPercent));
             afterDatasetsDraw(chart) {
                 const x = chart.$currentTimeX;
                 if (x === undefined || x === null) return;
-
                 const { ctx, chartArea } = chart;
                 const clampedX = Math.max(chartArea.left, Math.min(chartArea.right, x));
 
@@ -1003,9 +934,7 @@ $sunLeft = max(5, min(95, $currentPercent));
         function renderWeather() {
             const weather = window.__WEATHER__;
             if (!weather || !weather.hourly) {
-                if (window.__WEATHER_ERROR__) {
-                    console.warn('Počasí:', window.__WEATHER_ERROR__);
-                }
+                if (window.__WEATHER_ERROR__) console.warn('Počasí:', window.__WEATHER_ERROR__);
                 return;
             }
 
@@ -1015,11 +944,12 @@ $sunLeft = max(5, min(95, $currentPercent));
             const precs  = hourly.precipitation || [];
             const clouds = hourly.cloud_cover || [];
             const press  = hourly.pressure_msl || [];
+            const codes  = hourly.weather_code || [];
 
             const dayStart = currentData.dayStartTimestamp;
             const dayEnd = dayStart + 86400;
 
-            const fTimes = [], fTemps = [], fPrecs = [], fClouds = [], fPress = [], fTimestamps = [];
+            const fTimes = [], fTemps = [], fPrecs = [], fClouds = [], fPress = [], fCodes = [], fTimestamps = [];
             for (let i = 0; i < times.length; i++) {
                 const ts = new Date(times[i]).getTime() / 1000;
                 if (ts >= dayStart && ts < dayEnd) {
@@ -1028,6 +958,7 @@ $sunLeft = max(5, min(95, $currentPercent));
                     fPrecs.push(precs[i]);
                     fClouds.push(clouds[i]);
                     fPress.push(press[i]);
+                    fCodes.push(codes[i] !== undefined ? codes[i] : null);
                     fTimestamps.push(ts);
                 }
             }
@@ -1041,37 +972,69 @@ $sunLeft = max(5, min(95, $currentPercent));
                 return best;
             }
 
+            // Synchronizace aktuálního počasí do aktuální hodiny v grafu
+            const nowIdx = findNearestIndex(Math.floor(Date.now() / 1000));
+            if (nowIdx >= 0) {
+                const curPrecip = Number(currentWeather.precipitation) || 0;
+                const curCode = Number(currentWeather.weather_code) || 0;
+
+                if (curPrecip > (fPrecs[nowIdx] || 0)) {
+                    fPrecs[nowIdx] = curPrecip;
+                }
+                if (isWetCode(curCode) && (fCodes[nowIdx] === null || fCodes[nowIdx] === 0)) {
+                    fCodes[nowIdx] = curCode;
+                }
+                console.log('[weather] Synchronizace aktuální hodiny (idx ' + nowIdx + '):',
+                    'curCode =', curCode, '| curPrecip =', curPrecip,
+                    '-> fCodes[nowIdx] =', fCodes[nowIdx], '| fPrecs[nowIdx] =', fPrecs[nowIdx]);
+            }
+
+            // Stopové srážky: pokud kód říká déšť/sníh, ale úhrn je 0, nastavíme 0.1 mm (stopa)
+            for (let i = 0; i < fPrecs.length; i++) {
+                const p = fPrecs[i];
+                const c = fCodes[i];
+                if ((p === 0 || p === null || p === undefined) && isWetCode(c)) {
+                    fPrecs[i] = 0.1; // < 0.1 mm (stopové srážky)
+                }
+            }
+
+            console.log('[weather] Graf – oblačnost (prvních 8):', fClouds.slice(0, 8));
+            console.log('[weather] Graf – srážky (prvních 8):', fPrecs.slice(0, 8));
+            console.log('[weather] Graf – weather_code (prvních 8):', fCodes.slice(0, 8));
+
             const sunriseIdx  = findNearestIndex(currentData.sunriseTimestamp);
             const noonIdx     = findNearestIndex(dayStart + 12 * 3600);
             const sunsetIdx   = findNearestIndex(currentData.sunsetTimestamp);
             const midnightIdx = fTimestamps.length ? fTimestamps.length - 1 : -1;
 
+            function formatPrecip(p, code) {
+                if (p === null || p === undefined) return '–';
+                if (p > 0 && p <= 0.1 && isWetCode(code)) return '<i class="bi bi-droplet-fill"></i> &lt; 0.1 mm';
+                if (p > 0) return `<i class="bi bi-droplet-fill"></i> ${p.toFixed(1)} mm`;
+                if (isWetCode(code)) return `<i class="bi bi-droplet-fill"></i> &lt; 0.1 mm`;
+                return `<i class="bi bi-droplet"></i> 0 mm`;
+            }
+
             function setSlot(prefix, idx) {
                 if (idx < 0 || idx >= fTemps.length) return;
                 $(`#wTemp${prefix}`).text(fTemps[idx].toFixed(1) + ' °C');
-
                 const c = fClouds[idx];
                 if (c !== undefined && c !== null) {
                     $(`#wCloud${prefix}`).html(`<i class="bi bi-cloud"></i> ${Math.round(c)} %`);
                 }
-
                 const p = fPrecs[idx];
-                if (p !== undefined && p !== null) {
-                    $(`#wPrecip${prefix}`).html(
-                        p > 0
-                            ? `<i class="bi bi-droplet-fill"></i> ${p.toFixed(1)} mm`
-                            : `<i class="bi bi-droplet"></i> 0 mm`
-                    );
-                }
+                const code = fCodes[idx];
+                $(`#wPrecip${prefix}`).html(formatPrecip(p, code));
             }
             setSlot('Sunrise',  sunriseIdx);
             setSlot('Noon',     noonIdx);
             setSlot('Sunset',   sunsetIdx);
             setSlot('Midnight', midnightIdx);
 
+            console.log('[weather] Sloty – v poledne cloud:', fClouds[noonIdx], '% | precip:', fPrecs[noonIdx], 'mm | code:', fCodes[noonIdx]);
+
             const ctx = document.getElementById('weatherChart');
             if (!ctx) return;
-
             if (weatherChart) weatherChart.destroy();
 
             const labels = fTimes.map(t => {
@@ -1079,7 +1042,7 @@ $sunLeft = max(5, min(95, $currentPercent));
                 return d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit', timeZone: currentData.tz });
             });
 
-            const maxPrecip = Math.max(...fPrecs.filter(v => v !== null && v !== undefined), 1);
+            const maxPrecip = Math.max(...fPrecs.filter(v => v !== null && v !== undefined), 0.5);
 
             weatherChart = new Chart(ctx, {
                 type: 'line',
@@ -1141,6 +1104,13 @@ $sunLeft = max(5, min(95, $currentPercent));
                 },
                 plugins: [pastOverlayPlugin],
                 options: {
+                    // === VYPNUTÉ ANIMACE GRAFU ===
+                    animation: false,
+                    animations: false,
+                    transitions: {
+                        active: { animation: { duration: 0 } },
+                        resize: { animation: { duration: 0 } }
+                    },
                     responsive: true,
                     maintainAspectRatio: false,
                     interaction: { mode: 'index', intersect: false },
@@ -1164,7 +1134,13 @@ $sunLeft = max(5, min(95, $currentPercent));
                                     if (val === null || val === undefined) return label + ': –';
                                     if (label.includes('°C')) return label + ': ' + val.toFixed(1);
                                     if (label.includes('hPa')) return label + ': ' + val.toFixed(0);
-                                    if (label.includes('mm')) return label + ': ' + val.toFixed(1);
+                                    if (label.includes('mm')) {
+                                        const idx = context.dataIndex;
+                                        const code = fCodes[idx];
+                                        if (val > 0 && val <= 0.1 && isWetCode(code)) return label + ': < 0.1';
+                                        if (val === 0 && isWetCode(code)) return label + ': < 0.1';
+                                        return label + ': ' + val.toFixed(1);
+                                    }
                                     if (label.includes('%')) return label + ': ' + Math.round(val);
                                     return label + ': ' + val;
                                 }
@@ -1195,6 +1171,7 @@ $sunLeft = max(5, min(95, $currentPercent));
             });
 
             weatherChart.$filteredTimestamps = fTimestamps;
+            weatherChart.$filteredCodes = fCodes;
             weatherChart.$currentTimeX = computeCurrentTimeX(weatherChart);
             weatherChart.update('none');
         }
@@ -1202,19 +1179,12 @@ $sunLeft = max(5, min(95, $currentPercent));
         function computeCurrentTimeX(chart) {
             const timestamps = chart.$filteredTimestamps;
             if (!timestamps || !timestamps.length) return null;
-
             const meta = chart.getDatasetMeta(0);
             const data = meta.data;
             if (!data.length) return null;
-
             const currentTs = Math.floor(Date.now() / 1000);
-
             if (currentTs < timestamps[0]) return data[0].x;
-
-            if (currentTs >= timestamps[timestamps.length - 1]) {
-                return data[data.length - 1].x;
-            }
-
+            if (currentTs >= timestamps[timestamps.length - 1]) return data[data.length - 1].x;
             for (let i = 0; i < timestamps.length - 1; i++) {
                 if (timestamps[i] <= currentTs && currentTs <= timestamps[i + 1]) {
                     const t1 = timestamps[i], t2 = timestamps[i + 1];
@@ -1227,21 +1197,17 @@ $sunLeft = max(5, min(95, $currentPercent));
 
         $(function() {
             requestAnimationFrame(() => {
-                requestAnimationFrame(() => {
-                    document.body.classList.add('bg-ready');
-                });
+                requestAnimationFrame(() => document.body.classList.add('bg-ready'));
             });
 
             tick();
             setInterval(tick, 1000);
             renderWeather();
 
-            // Inicializace efektů podle počasí
             const weatherCode = currentWeather.weather_code || 0;
             const isDayNow = currentWeather.is_day === 1 || currentWeather.is_day === true;
             initWeatherEffects(weatherCode, isDayNow);
 
-            // Tlačítko pro přepnutí animace
             $('#animToggle').toggleClass('off', !animEnabled);
             $('#animToggle').on('click', function() {
                 animEnabled = !animEnabled;
@@ -1268,7 +1234,6 @@ $sunLeft = max(5, min(95, $currentPercent));
                         const lat = position.coords.latitude;
                         const lng = position.coords.longitude;
                         const tz  = Intl.DateTimeFormat().resolvedOptions().timeZone;
-
                         $.getJSON(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=cs`)
                             .done((geo) => {
                                 const city = geo.city || geo.locality || geo.principalSubdivision || 'Neznámé místo';
