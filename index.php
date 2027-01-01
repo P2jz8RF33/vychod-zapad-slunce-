@@ -162,7 +162,6 @@ $sunLeft = max(5, min(95, $currentPercent));
             min-height: 100vh;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             overflow-x: hidden;
-            /* transition zapneme až po prvním vykreslení, aby při načtení neblikalo bíle */
         }
         body.bg-ready {
             transition: background-color 5s ease;
@@ -191,6 +190,40 @@ $sunLeft = max(5, min(95, $currentPercent));
             15%  { opacity: 0.1; }
             25%  { opacity: 0.55; }
             100% { opacity: 0; }
+        }
+
+        /* Tlačítko pro přepnutí animace pozadí */
+        #animToggle {
+            position: fixed;
+            bottom: 16px;
+            right: 16px;
+            z-index: 100;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background: rgba(255, 255, 255, 0.15);
+            color: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            transition: opacity 0.25s ease, background 0.25s ease, transform 0.25s ease;
+            opacity: 0.75;
+            padding: 0;
+            line-height: 1;
+        }
+        #animToggle:hover {
+            opacity: 1;
+            background: rgba(255, 255, 255, 0.28);
+            transform: scale(1.08);
+        }
+        #animToggle.off {
+            opacity: 0.35;
+            color: rgba(255, 255, 255, 0.5);
         }
 
         .container {
@@ -397,6 +430,11 @@ $sunLeft = max(5, min(95, $currentPercent));
         </div>
     </div>
 
+    <!-- Tlačítko pro přepnutí animace pozadí -->
+    <button id="animToggle" title="Přepnout animaci pozadí" type="button" aria-label="Přepnout animaci pozadí">
+        <i class="bi bi-stars"></i>
+    </button>
+
     <script>
         window.__WEATHER__ = <?php echo $weather ? json_encode($weather, JSON_UNESCAPED_UNICODE) : 'null'; ?>;
         window.__WEATHER_ERROR__ = <?php echo $weatherError ? json_encode($weatherError) : 'null'; ?>;
@@ -428,6 +466,24 @@ $sunLeft = max(5, min(95, $currentPercent));
             cloud_cover: 0
         };
 
+        // === STAV ANIMACE ===
+        // Priorita: URL (?anim=1/0) > localStorage > výchozí (zapnuto)
+        // prefers-reduced-motion je jen informativní, animaci nevypíná – uživatel ji může vypnout tlačítkem
+        const urlAnimParam = new URLSearchParams(location.search).get('anim');
+        const savedAnim = localStorage.getItem('weatherAnim');
+        const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        let animEnabled;
+        if (urlAnimParam === '1') animEnabled = true;
+        else if (urlAnimParam === '0') animEnabled = false;
+        else if (savedAnim !== null) animEnabled = savedAnim === '1';
+        else animEnabled = true; // výchozí = animovat
+
+        console.info('[weather] Animace pozadí:', animEnabled ? 'ZAPNUTÁ' : 'VYPNUTÁ',
+            '| prefers-reduced-motion v systému:', prefersReduced,
+            '| URL ?anim:', urlAnimParam,
+            '| localStorage:', savedAnim);
+
         // === ANIMOVANÉ POZADÍ PODLE POČASÍ ===
         class WeatherEffects {
             constructor(canvas, type, isDay) {
@@ -441,21 +497,20 @@ $sunLeft = max(5, min(95, $currentPercent));
                 this.flashTimeout = null;
                 this.width = 0;
                 this.height = 0;
-                this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                this.animating = animEnabled;
 
                 this.resize();
                 window.addEventListener('resize', () => {
                     this.resize();
-                    if (this.reducedMotion) this.drawStatic();
+                    if (!this.animating) this.drawStatic();
                 });
                 document.addEventListener('visibilitychange', () => {
-                    if (this.reducedMotion) return;
+                    if (!this.animating) return;
                     if (document.hidden) this.stop();
                     else this.start();
                 });
 
-                if (this.reducedMotion) {
-                    // Statický snímek počasí (žádná animace)
+                if (!this.animating) {
                     this.drawStatic();
                 } else {
                     this.start();
@@ -540,7 +595,7 @@ $sunLeft = max(5, min(95, $currentPercent));
                                 x: Math.random() * w,
                                 y: Math.random() * h * 0.65 + h * 0.08,
                                 r: 80 + Math.random() * 100,
-                                speed: 0.15 + Math.random() * 0.3,
+                                speed: 0.25 + Math.random() * 0.4,
                                 opacity: 0.4 + Math.random() * 0.25,
                                 puffOffsets: [
                                     { dx: -0.55, dy: 0.08, rx: 0.45, ry: 0.38 },
@@ -567,14 +622,12 @@ $sunLeft = max(5, min(95, $currentPercent));
                 }
             }
 
-            // Statický snímek (pro reduced motion nebo při resize)
             drawStatic() {
                 if (!this.ctx) return;
                 this.ctx.clearRect(0, 0, this.width, this.height);
                 switch (this.type) {
                     case 'rain':
                     case 'thunderstorm':
-                        // několik kroků, aby kapky nebyly jen na náhodných místech
                         this.ctx.lineCap = 'round';
                         this.ctx.lineWidth = 1.4;
                         for (const p of this.particles) {
@@ -749,12 +802,10 @@ $sunLeft = max(5, min(95, $currentPercent));
                     this.ctx.shadowBlur = 35;
                     this.ctx.fillStyle = `rgba(${color}, ${p.opacity})`;
 
-                    // hlavní tělo
                     this.ctx.beginPath();
                     this.ctx.ellipse(p.x, p.y, p.r, p.r * 0.52, 0, 0, Math.PI * 2);
                     this.ctx.fill();
 
-                    // chuchvalce
                     for (const off of p.puffOffsets) {
                         this.ctx.beginPath();
                         this.ctx.ellipse(
@@ -823,15 +874,15 @@ $sunLeft = max(5, min(95, $currentPercent));
             const canvas = document.getElementById('weatherCanvas');
             if (!canvas) return;
 
-            // Zrušit předchozí efekt, pokud nějaký běžel
             if (weatherEffects) {
                 weatherEffects.stop();
+                weatherEffects = null;
             }
 
             if (effect === 'clear-day') {
                 const ctx = canvas.getContext('2d');
+                ctx.setTransform(1, 0, 0, 1, 0, 0);
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
-                weatherEffects = null;
                 return;
             }
 
@@ -1175,7 +1226,6 @@ $sunLeft = max(5, min(95, $currentPercent));
         }
 
         $(function() {
-            // Zabránit bílému bliknutí: transition zapnout až po prvním framu
             requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
                     document.body.classList.add('bg-ready');
@@ -1186,9 +1236,20 @@ $sunLeft = max(5, min(95, $currentPercent));
             setInterval(tick, 1000);
             renderWeather();
 
+            // Inicializace efektů podle počasí
             const weatherCode = currentWeather.weather_code || 0;
             const isDayNow = currentWeather.is_day === 1 || currentWeather.is_day === true;
             initWeatherEffects(weatherCode, isDayNow);
+
+            // Tlačítko pro přepnutí animace
+            $('#animToggle').toggleClass('off', !animEnabled);
+            $('#animToggle').on('click', function() {
+                animEnabled = !animEnabled;
+                localStorage.setItem('weatherAnim', animEnabled ? '1' : '0');
+                $(this).toggleClass('off', !animEnabled);
+                console.info('[weather] Animace pozadí:', animEnabled ? 'ZAPNUTÁ' : 'VYPNUTÁ');
+                initWeatherEffects(currentWeather.weather_code || 0, currentWeather.is_day === 1);
+            });
 
             setInterval(() => {
                 if (weatherChart && weatherChart.$filteredTimestamps) {
