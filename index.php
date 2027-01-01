@@ -126,8 +126,8 @@ if ($raw !== false) {
             height: 30px;
             background: #e0e0e0;
             border-radius: 15px;
-            overflow: hidden;
-            margin: 1.5rem 0 1rem 0;
+            /* overflow: visible (výchozí) – ikona slunce/měsíce není ořezaná */
+            margin: 1.75rem 0 1rem 0; /* větší horní mezera kvůli přesahu ikony */
             box-shadow: inset 0 2px 5px rgba(0,0,0,0.1);
         }
         .progress-bar-gradient {
@@ -140,8 +140,8 @@ if ($raw !== false) {
             position: absolute;
             top: 50%;
             transform: translate(-50%, -50%);
-            width: 40px;
-            height: 40px;
+            width: 50px;
+            height: 50px;
             background: radial-gradient(circle, #fff9c4, #ffb300);
             border-radius: 50%;
             box-shadow: 0 0 20px #ffd54f, 0 0 40px #ffb300, 0 2px 8px rgba(0,0,0,0.3);
@@ -151,7 +151,7 @@ if ($raw !== false) {
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 20px;
+            font-size: 26px;
             color: #fff;
         }
         .sun-icon.night {
@@ -308,7 +308,7 @@ if ($raw !== false) {
 
             <div class="text-center mt-3">
                 <button id="btnLocation" class="btn btn-outline-success">
-                    <i class="bi bi-geo-alt-fill me-1"></i>Aktuální poloha
+                    <i class="bi bi-geo-alt-fill me-1"></i>Získat aktuální polohu
                 </button>
             </div>
 
@@ -397,7 +397,6 @@ if ($raw !== false) {
             }
         }
 
-        // === VLASTNÍ PLUGIN: overlay minulosti + svislá čára aktuálního času ===
         const pastOverlayPlugin = {
             id: 'pastOverlay',
             afterDatasetsDraw(chart) {
@@ -407,13 +406,11 @@ if ($raw !== false) {
                 const { ctx, chartArea } = chart;
                 const clampedX = Math.max(chartArea.left, Math.min(chartArea.right, x));
 
-                // 1. Overlay pro minulost
                 ctx.save();
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
                 ctx.fillRect(chartArea.left, chartArea.top, clampedX - chartArea.left, chartArea.bottom - chartArea.top);
                 ctx.restore();
 
-                // 2. Svislá přerušovaná čára aktuálního času
                 ctx.save();
                 ctx.strokeStyle = 'rgba(255, 87, 34, 0.95)';
                 ctx.lineWidth = 2;
@@ -424,7 +421,6 @@ if ($raw !== false) {
                 ctx.stroke();
                 ctx.restore();
 
-                // 3. Popisek "teď" nad čárou
                 ctx.save();
                 ctx.fillStyle = 'rgba(255, 87, 34, 0.95)';
                 ctx.font = 'bold 10px sans-serif';
@@ -434,7 +430,6 @@ if ($raw !== false) {
             }
         };
 
-        // === VYKRESLENÍ PŘEDPOVĚDI ===
         function renderWeather() {
             const weather = window.__WEATHER__;
             if (!weather || !weather.hourly) {
@@ -582,7 +577,7 @@ if ($raw !== false) {
                     plugins: {
                         legend: {
                             display: true,
-                            position: 'bottom',  // ← LEGENDA POD GRAFEM
+                            position: 'bottom',
                             labels: {
                                 boxWidth: 12,
                                 font: { size: 11 },
@@ -692,7 +687,7 @@ if ($raw !== false) {
                     },
                     (error) => {
                         console.warn('Geolokace selhala:', error.message);
-                        btn.prop('disabled', false).html('<i class="bi bi-geo-alt-fill me-1"></i>Aktuální poloha');
+                        btn.prop('disabled', false).html('<i class="bi bi-geo-alt-fill me-1"></i>Získat aktuální polohu');
                     }
                 );
             });
@@ -708,10 +703,10 @@ if ($raw !== false) {
                     $('#timezoneInfo').text(data.tz);
                     updateGradient(data.sunrisePercent, data.sunsetPercent);
                     tick();
-                    btn.prop('disabled', false).html('<i class="bi bi-geo-alt-fill me-1"></i>Aktuální poloha');
+                    btn.prop('disabled', false).html('<i class="bi bi-geo-alt-fill me-1"></i>Získat aktuální polohu');
                     location.reload();
                 })
-                .fail(() => btn.prop('disabled', false).html('<i class="bi bi-geo-alt-fill me-1"></i>Aktuální poloha'));
+                .fail(() => btn.prop('disabled', false).html('<i class="bi bi-geo-alt-fill me-1"></i>Získat aktuální polohu'));
         }
     </script>
 </body>
