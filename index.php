@@ -68,6 +68,33 @@ if ($raw !== false) {
     $weatherError = 'Nepodařilo se načíst data o počasí.';
 }
 
+// === TESTOVACÍ OVERRIDE: ?pocasi=jasno|polojasno|zatazeno|mlha|dest|snih|bourka ===
+if (!empty($_GET['pocasi']) && $weather) {
+    $testMap = [
+        'jasno'     => ['code' => 0,  'cloud' => 0,   'precip' => 0],
+        'polojasno' => ['code' => 1,  'cloud' => 45,  'precip' => 0],
+        'zatazeno'  => ['code' => 3,  'cloud' => 100, 'precip' => 0],
+        'mlha'      => ['code' => 45, 'cloud' => 85,  'precip' => 0],
+        'dest'      => ['code' => 63, 'cloud' => 95,  'precip' => 3.2],
+        'snih'      => ['code' => 73, 'cloud' => 92,  'precip' => 1.8],
+        'bourka'    => ['code' => 95, 'cloud' => 98,  'precip' => 7.5],
+    ];
+    $key = mb_strtolower(trim($_GET['pocasi']));
+    if (isset($testMap[$key])) {
+        $t = $testMap[$key];
+        $weather['current']['weather_code']  = $t['code'];
+        $weather['current']['cloud_cover']   = $t['cloud'];
+        $weather['current']['precipitation'] = $t['precip'];
+
+        if (isset($weather['hourly']['cloud_cover'])) {
+            $weather['hourly']['cloud_cover'] = array_fill(0, count($weather['hourly']['cloud_cover']), $t['cloud']);
+        }
+        if (isset($weather['hourly']['precipitation'])) {
+            $weather['hourly']['precipitation'] = array_fill(0, count($weather['hourly']['precipitation']), $t['precip']);
+        }
+    }
+}
+
 // Cloud factor (0 = jasno, 1 = 100% zataženo)
 $cloudFactor = 0;
 if ($weather && isset($weather['current']['cloud_cover'])) {
@@ -90,7 +117,6 @@ if ($now < $sunriseTimestamp - $transitionWindow) {
 }
 $dayFactor = max(0, min(1, $dayFactor));
 
-// Barvy pozadí podle dne/noci a oblačnosti
 $nightClear  = [11, 26, 58];
 $nightCloudy = [28, 34, 48];
 $dayClear    = [224, 247, 250];
@@ -109,7 +135,6 @@ $g = (int)round($nightG + ($dayG - $nightG) * $dayFactor);
 $b = (int)round($nightB + ($dayB - $nightB) * $dayFactor);
 $bodyBg = "rgb($r, $g, $b)";
 
-// Ikona na timeline = jen slunce/měsíc (bez počasí)
 $isDay = ($now >= $sunriseTimestamp && $now <= $sunsetTimestamp);
 $iconClass = $isDay ? 'bi bi-brightness-high-fill' : 'bi bi-moon-stars-fill';
 $containerClass = $isDay ? 'sun-icon' : 'sun-icon night';
@@ -136,8 +161,11 @@ $sunLeft = max(5, min(95, $currentPercent));
         body {
             min-height: 100vh;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            transition: background-color 5s ease;
             overflow-x: hidden;
+            /* transition zapneme až po prvním vykreslení, aby při načtení neblikalo bíle */
+        }
+        body.bg-ready {
+            transition: background-color 5s ease;
         }
 
         #weatherCanvas {
@@ -411,92 +439,114 @@ $sunLeft = max(5, min(95, $currentPercent));
                 this.running = false;
                 this.lastTime = 0;
                 this.flashTimeout = null;
-
-                if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                    return;
-                }
+                this.width = 0;
+                this.height = 0;
+                this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
                 this.resize();
-                window.addEventListener('resize', () => this.resize());
+                window.addEventListener('resize', () => {
+                    this.resize();
+                    if (this.reducedMotion) this.drawStatic();
+                });
                 document.addEventListener('visibilitychange', () => {
+                    if (this.reducedMotion) return;
                     if (document.hidden) this.stop();
                     else this.start();
                 });
 
-                this.initParticles();
-                this.start();
+                if (this.reducedMotion) {
+                    // Statický snímek počasí (žádná animace)
+                    this.drawStatic();
+                } else {
+                    this.start();
+                    if (this.type === 'thunderstorm') {
+                        this.scheduleFlash();
+                    }
+                }
             }
 
             resize() {
-                this.canvas.width = window.innerWidth;
-                this.canvas.height = window.innerHeight;
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                const w = window.innerWidth;
+                const h = window.innerHeight;
+                this.width = w;
+                this.height = h;
+                this.canvas.width = Math.round(w * dpr);
+                this.canvas.height = Math.round(h * dpr);
+                this.canvas.style.width = w + 'px';
+                this.canvas.style.height = h + 'px';
+                this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
                 this.initParticles();
             }
 
             initParticles() {
                 this.particles = [];
-                const w = this.canvas.width;
-                const h = this.canvas.height;
+                const w = this.width;
+                const h = this.height;
                 const isMobile = w < 768;
 
                 switch (this.type) {
                     case 'rain':
                     case 'thunderstorm': {
                         const count = this.type === 'thunderstorm'
-                            ? (isMobile ? 110 : 230)
-                            : (isMobile ? 80 : 180);
+                            ? (isMobile ? 120 : 260)
+                            : (isMobile ? 90 : 200);
                         for (let i = 0; i < count; i++) {
                             this.particles.push({
                                 x: Math.random() * w,
                                 y: Math.random() * h,
-                                len: 10 + Math.random() * 18,
-                                speed: 8 + Math.random() * 8,
-                                opacity: 0.3 + Math.random() * 0.4,
+                                len: 12 + Math.random() * 20,
+                                speed: 9 + Math.random() * 9,
+                                opacity: 0.4 + Math.random() * 0.45,
                                 wind: (Math.random() - 0.5) * 1.8
                             });
                         }
                         break;
                     }
                     case 'snow': {
-                        const count = isMobile ? 40 : 90;
+                        const count = isMobile ? 45 : 100;
                         for (let i = 0; i < count; i++) {
                             this.particles.push({
                                 x: Math.random() * w,
                                 y: Math.random() * h,
-                                r: 1.5 + Math.random() * 3,
+                                r: 1.5 + Math.random() * 3.5,
                                 speed: 0.5 + Math.random() * 1.2,
                                 swayAmp: 0.5 + Math.random() * 1.5,
                                 swayPhase: Math.random() * Math.PI * 2,
                                 swaySpeed: 0.01 + Math.random() * 0.02,
-                                opacity: 0.4 + Math.random() * 0.5
+                                opacity: 0.55 + Math.random() * 0.4
                             });
                         }
                         break;
                     }
                     case 'clear-night': {
-                        const count = isMobile ? 60 : 120;
+                        const count = isMobile ? 70 : 140;
                         for (let i = 0; i < count; i++) {
                             this.particles.push({
                                 x: Math.random() * w,
                                 y: Math.random() * h * 0.95,
-                                r: 0.4 + Math.random() * 1.2,
+                                r: 0.5 + Math.random() * 1.3,
                                 twinkleSpeed: 0.02 + Math.random() * 0.04,
                                 twinklePhase: Math.random() * Math.PI * 2,
-                                baseOpacity: 0.4 + Math.random() * 0.6
+                                baseOpacity: 0.5 + Math.random() * 0.5
                             });
                         }
                         break;
                     }
                     case 'cloudy': {
-                        // Mraky – klastry kruhů, výraznější
-                        const count = isMobile ? 5 : 10;
+                        const count = isMobile ? 6 : 12;
                         for (let i = 0; i < count; i++) {
                             this.particles.push({
                                 x: Math.random() * w,
-                                y: Math.random() * h * 0.7 + h * 0.05,
-                                r: 90 + Math.random() * 110,
+                                y: Math.random() * h * 0.65 + h * 0.08,
+                                r: 80 + Math.random() * 100,
                                 speed: 0.15 + Math.random() * 0.3,
-                                opacity: 0.35 + Math.random() * 0.2
+                                opacity: 0.4 + Math.random() * 0.25,
+                                puffOffsets: [
+                                    { dx: -0.55, dy: 0.08, rx: 0.45, ry: 0.38 },
+                                    { dx:  0.55, dy: 0.12, rx: 0.50, ry: 0.40 },
+                                    { dx:  0.10, dy: -0.35, rx: 0.55, ry: 0.42 }
+                                ]
                             });
                         }
                         break;
@@ -517,14 +567,56 @@ $sunLeft = max(5, min(95, $currentPercent));
                 }
             }
 
+            // Statický snímek (pro reduced motion nebo při resize)
+            drawStatic() {
+                if (!this.ctx) return;
+                this.ctx.clearRect(0, 0, this.width, this.height);
+                switch (this.type) {
+                    case 'rain':
+                    case 'thunderstorm':
+                        // několik kroků, aby kapky nebyly jen na náhodných místech
+                        this.ctx.lineCap = 'round';
+                        this.ctx.lineWidth = 1.4;
+                        for (const p of this.particles) {
+                            this.ctx.strokeStyle = `rgba(180, 205, 235, ${p.opacity})`;
+                            this.ctx.beginPath();
+                            this.ctx.moveTo(p.x, p.y);
+                            this.ctx.lineTo(p.x + p.wind, p.y + p.len);
+                            this.ctx.stroke();
+                        }
+                        break;
+                    case 'snow':
+                        for (const p of this.particles) {
+                            this.ctx.fillStyle = this.isDay
+                                ? `rgba(200, 210, 220, ${p.opacity})`
+                                : `rgba(255, 255, 255, ${p.opacity})`;
+                            this.ctx.beginPath();
+                            this.ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                            this.ctx.fill();
+                        }
+                        break;
+                    case 'clear-night':
+                        for (const p of this.particles) {
+                            this.ctx.fillStyle = `rgba(255, 255, 255, ${p.baseOpacity * 0.85})`;
+                            this.ctx.beginPath();
+                            this.ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                            this.ctx.fill();
+                        }
+                        break;
+                    case 'cloudy':
+                        this.drawClouds(0);
+                        break;
+                    case 'fog':
+                        this.drawBlobs(0, '230, 235, 240');
+                        break;
+                }
+            }
+
             start() {
                 if (this.running) return;
                 this.running = true;
                 this.lastTime = performance.now();
                 this.animate();
-                if (this.type === 'thunderstorm') {
-                    this.scheduleFlash();
-                }
             }
 
             stop() {
@@ -560,7 +652,7 @@ $sunLeft = max(5, min(95, $currentPercent));
                 this.lastTime = now;
                 const speedFactor = dt / 16.67;
 
-                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                this.ctx.clearRect(0, 0, this.width, this.height);
 
                 switch (this.type) {
                     case 'rain':
@@ -585,14 +677,14 @@ $sunLeft = max(5, min(95, $currentPercent));
             }
 
             drawRain(speedFactor) {
-                const w = this.canvas.width;
-                const h = this.canvas.height;
+                const w = this.width;
+                const h = this.height;
 
                 this.ctx.lineCap = 'round';
-                this.ctx.lineWidth = 1.2;
+                this.ctx.lineWidth = 1.4;
 
                 for (const p of this.particles) {
-                    this.ctx.strokeStyle = `rgba(174, 194, 224, ${p.opacity})`;
+                    this.ctx.strokeStyle = `rgba(180, 205, 235, ${p.opacity})`;
                     this.ctx.beginPath();
                     this.ctx.moveTo(p.x, p.y);
                     this.ctx.lineTo(p.x + p.wind, p.y + p.len);
@@ -611,8 +703,8 @@ $sunLeft = max(5, min(95, $currentPercent));
             }
 
             drawSnow(speedFactor) {
-                const w = this.canvas.width;
-                const h = this.canvas.height;
+                const w = this.width;
+                const h = this.height;
 
                 for (const p of this.particles) {
                     p.swayPhase += p.swaySpeed * speedFactor;
@@ -646,53 +738,50 @@ $sunLeft = max(5, min(95, $currentPercent));
                 }
             }
 
-            // Mraky jako klastr kruhů – výrazné, se jemným glow
             drawClouds(speedFactor) {
-                const w = this.canvas.width;
-                const h = this.canvas.height;
-                // Tmavší mraky přes den (kontrast na světlém pozadí),
-                // světlejší v noci (kontrast na tmavém pozadí)
-                const color = this.isDay ? '95, 110, 135' : '155, 170, 200';
+                const w = this.width;
+                const h = this.height;
+                const color = this.isDay ? '90, 105, 130' : '165, 180, 210';
 
                 for (const p of this.particles) {
                     this.ctx.save();
                     this.ctx.shadowColor = `rgba(${color}, ${p.opacity})`;
-                    this.ctx.shadowBlur = 30;
+                    this.ctx.shadowBlur = 35;
                     this.ctx.fillStyle = `rgba(${color}, ${p.opacity})`;
 
-                    // Hlavní tělo (elipsa)
+                    // hlavní tělo
                     this.ctx.beginPath();
-                    this.ctx.ellipse(p.x, p.y, p.r, p.r * 0.5, 0, 0, Math.PI * 2);
+                    this.ctx.ellipse(p.x, p.y, p.r, p.r * 0.52, 0, 0, Math.PI * 2);
                     this.ctx.fill();
 
-                    // Levý chuchvalec
-                    this.ctx.beginPath();
-                    this.ctx.ellipse(p.x - p.r * 0.55, p.y + p.r * 0.08, p.r * 0.45, p.r * 0.38, 0, 0, Math.PI * 2);
-                    this.ctx.fill();
-
-                    // Pravý chuchvalec
-                    this.ctx.beginPath();
-                    this.ctx.ellipse(p.x + p.r * 0.55, p.y + p.r * 0.12, p.r * 0.5, p.r * 0.4, 0, 0, Math.PI * 2);
-                    this.ctx.fill();
-
-                    // Horní chuchvalec
-                    this.ctx.beginPath();
-                    this.ctx.ellipse(p.x + p.r * 0.1, p.y - p.r * 0.35, p.r * 0.55, p.r * 0.42, 0, 0, Math.PI * 2);
-                    this.ctx.fill();
+                    // chuchvalce
+                    for (const off of p.puffOffsets) {
+                        this.ctx.beginPath();
+                        this.ctx.ellipse(
+                            p.x + p.r * off.dx,
+                            p.y + p.r * off.dy,
+                            p.r * off.rx,
+                            p.r * off.ry,
+                            0, 0, Math.PI * 2
+                        );
+                        this.ctx.fill();
+                    }
 
                     this.ctx.restore();
 
-                    p.x += p.speed * speedFactor;
-                    if (p.x - p.r * 1.6 > w) {
-                        p.x = -p.r * 1.6;
-                        p.y = Math.random() * h * 0.7 + h * 0.05;
+                    if (speedFactor > 0) {
+                        p.x += p.speed * speedFactor;
+                        if (p.x - p.r * 1.8 > w) {
+                            p.x = -p.r * 1.8;
+                            p.y = Math.random() * h * 0.65 + h * 0.08;
+                        }
                     }
                 }
             }
 
             drawBlobs(speedFactor, rgb) {
-                const w = this.canvas.width;
-                const h = this.canvas.height;
+                const w = this.width;
+                const h = this.height;
 
                 for (const p of this.particles) {
                     const gradient = this.ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
@@ -703,10 +792,12 @@ $sunLeft = max(5, min(95, $currentPercent));
                     this.ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
                     this.ctx.fill();
 
-                    p.x += p.speed * speedFactor;
-                    if (p.x - p.r > w) {
-                        p.x = -p.r;
-                        p.y = Math.random() * h * 0.7;
+                    if (speedFactor > 0) {
+                        p.x += p.speed * speedFactor;
+                        if (p.x - p.r > w) {
+                            p.x = -p.r;
+                            p.y = Math.random() * h * 0.7;
+                        }
                     }
                 }
             }
@@ -729,10 +820,20 @@ $sunLeft = max(5, min(95, $currentPercent));
                 effect = 'clear-night';
             }
 
-            if (effect === 'clear-day') return;
-
             const canvas = document.getElementById('weatherCanvas');
             if (!canvas) return;
+
+            // Zrušit předchozí efekt, pokud nějaký běžel
+            if (weatherEffects) {
+                weatherEffects.stop();
+            }
+
+            if (effect === 'clear-day') {
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                weatherEffects = null;
+                return;
+            }
 
             weatherEffects = new WeatherEffects(canvas, effect, isDay);
         }
@@ -754,7 +855,6 @@ $sunLeft = max(5, min(95, $currentPercent));
             return 0;
         }
 
-        // Barva pozadí podle dne/noci a oblačnosti
         function computeBodyBg(now, data) {
             const df = computeDayFactor(now, data);
 
@@ -802,12 +902,10 @@ $sunLeft = max(5, min(95, $currentPercent));
             const sunLeft = Math.max(5, Math.min(95, percent));
             $('#sunIcon').css('left', sunLeft + '%');
 
-            // Ikona na timeline = jen slunce/měsíc
             const isDay = now >= currentData.sunriseTimestamp && now <= currentData.sunsetTimestamp;
             $('#sunIconInner').attr('class', isDay ? 'bi bi-brightness-high-fill' : 'bi bi-moon-stars-fill');
             $('#sunIcon').toggleClass('night', !isDay);
 
-            // Pozadí podle dne/noci + oblačnosti
             $('body').css('background-color', computeBodyBg(now, currentData));
 
             const nowDate = new Date();
@@ -1077,11 +1175,17 @@ $sunLeft = max(5, min(95, $currentPercent));
         }
 
         $(function() {
+            // Zabránit bílému bliknutí: transition zapnout až po prvním framu
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    document.body.classList.add('bg-ready');
+                });
+            });
+
             tick();
             setInterval(tick, 1000);
             renderWeather();
 
-            // Spustit animované pozadí podle aktuálního počasí
             const weatherCode = currentWeather.weather_code || 0;
             const isDayNow = currentWeather.is_day === 1 || currentWeather.is_day === true;
             initWeatherEffects(weatherCode, isDayNow);
