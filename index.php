@@ -67,7 +67,7 @@ $bodyBg = "rgb($r, $g, $b)";
 
 $isDay = ($now >= $sunriseTimestamp && $now <= $sunsetTimestamp);
 $iconClass = $isDay ? 'bi bi-brightness-high-fill' : 'bi bi-moon-stars-fill';
-$containerClass = $isDay ? 'sun-icon bg-clear-day' : 'sun-icon bg-clear-night';
+$containerClass = $isDay ? 'sun-icon' : 'sun-icon night';
 
 $t = 1.5;
 $sr = max($t, $sunrisePercent);
@@ -83,7 +83,6 @@ $apiUrl = "https://api.open-meteo.com/v1/forecast?" . http_build_query([
     'latitude'  => $lat,
     'longitude' => $lng,
     'hourly'    => 'temperature_2m,precipitation,cloud_cover,pressure_msl',
-    'current'   => 'temperature_2m,weather_code,is_day,cloud_cover,precipitation',
     'timezone'  => $tz,
     'forecast_days' => 2
 ]);
@@ -110,48 +109,11 @@ if ($raw !== false) {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <style>
-        html, body {
-            min-height: 100%;
-        }
         body {
             min-height: 100vh;
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             transition: background-color 5s ease;
-            overflow-x: hidden;
         }
-
-        /* Animované pozadí */
-        #weatherCanvas {
-            position: fixed;
-            inset: 0;
-            z-index: 0;
-            pointer-events: none;
-        }
-        #lightningFlash {
-            position: fixed;
-            inset: 0;
-            z-index: 0;
-            pointer-events: none;
-            background: white;
-            opacity: 0;
-        }
-        #lightningFlash.flash {
-            animation: lightningFlash 0.7s ease-out;
-        }
-        @keyframes lightningFlash {
-            0%   { opacity: 0; }
-            5%   { opacity: 0.7; }
-            15%  { opacity: 0.1; }
-            25%  { opacity: 0.55; }
-            100% { opacity: 0; }
-        }
-
-        /* Hlavní kontejner musí být nad canvasem */
-        .container {
-            position: relative;
-            z-index: 1;
-        }
-
         .sun-card {
             background: rgba(255, 255, 255, 0.92);
             backdrop-filter: blur(10px);
@@ -181,7 +143,9 @@ if ($raw !== false) {
             transform: translate(-50%, -50%);
             width: 50px;
             height: 50px;
+            background: radial-gradient(circle, #fff9c4, #ffb300);
             border-radius: 50%;
+            box-shadow: 0 0 20px #ffd54f, 0 0 40px #ffb300, 0 2px 8px rgba(0,0,0,0.3);
             border: 2px solid rgba(255, 255, 255, 0.6);
             transition: left 0.5s ease, background 1s ease, box-shadow 1s ease;
             z-index: 10;
@@ -191,45 +155,10 @@ if ($raw !== false) {
             font-size: 26px;
             color: #fff;
         }
-
-        /* Barevná varianta ikony podle počasí */
-        .sun-icon.bg-clear-day {
-            background: radial-gradient(circle, #fff9c4, #ffb300);
-            box-shadow: 0 0 20px #ffd54f, 0 0 40px #ffb300, 0 2px 8px rgba(0,0,0,0.3);
-        }
-        .sun-icon.bg-clear-night {
+        .sun-icon.night {
             background: radial-gradient(circle, #ffffff, #90a4ae);
             box-shadow: 0 0 15px #cfd8dc, 0 0 30px #90a4ae, 0 2px 8px rgba(0,0,0,0.3);
         }
-        .sun-icon.bg-partly-day {
-            background: radial-gradient(circle, #fff3b0, #ffa726);
-            box-shadow: 0 0 15px #ffe082, 0 0 30px #ffa726, 0 2px 8px rgba(0,0,0,0.3);
-        }
-        .sun-icon.bg-partly-night {
-            background: radial-gradient(circle, #e8eaf6, #7986cb);
-            box-shadow: 0 0 15px #c5cae9, 0 0 30px #7986cb, 0 2px 8px rgba(0,0,0,0.3);
-        }
-        .sun-icon.bg-cloudy {
-            background: radial-gradient(circle, #e0e0e0, #90a4ae);
-            box-shadow: 0 0 15px #cfd8dc, 0 0 30px #90a4ae, 0 2px 8px rgba(0,0,0,0.3);
-        }
-        .sun-icon.bg-rain {
-            background: radial-gradient(circle, #b0bec5, #546e7a);
-            box-shadow: 0 0 15px #90a4ae, 0 0 30px #546e7a, 0 2px 8px rgba(0,0,0,0.3);
-        }
-        .sun-icon.bg-snow {
-            background: radial-gradient(circle, #ffffff, #b3e5fc);
-            box-shadow: 0 0 15px #e1f5fe, 0 0 30px #81d4fa, 0 2px 8px rgba(0,0,0,0.2);
-        }
-        .sun-icon.bg-storm {
-            background: radial-gradient(circle, #b0a5cc, #4a3a6b);
-            box-shadow: 0 0 15px #9c8bc4, 0 0 30px #4a3a6b, 0 2px 8px rgba(0,0,0,0.4);
-        }
-        .sun-icon.bg-fog {
-            background: radial-gradient(circle, #eceff1, #b0bec5);
-            box-shadow: 0 0 15px #cfd8dc, 0 0 30px #b0bec5, 0 2px 8px rgba(0,0,0,0.2);
-        }
-
         .time-label { font-size: 0.9rem; color: #00695c; font-weight: 600; }
         .time-value { font-size: 1.2rem; font-weight: 700; color: #004d40; }
 
@@ -297,10 +226,6 @@ if ($raw !== false) {
     </style>
 </head>
 <body style="background-color: <?= $bodyBg ?>;">
-    <!-- Animované pozadí -->
-    <canvas id="weatherCanvas"></canvas>
-    <div id="lightningFlash"></div>
-
     <div class="container d-flex justify-content-center align-items-center min-vh-100">
         <div class="card sun-card p-4" style="width: 100%; max-width: 750px;">
             <div class="text-center mb-3">
@@ -334,6 +259,7 @@ if ($raw !== false) {
 
             <hr class="weather-separator">
 
+            <!-- PŘEDPOVĚĎ POČASÍ -->
             <div id="weatherSection">
 
                 <?php if ($weatherError): ?>
@@ -407,348 +333,7 @@ if ($raw !== false) {
 
         const transitionWindow = 300;
         let weatherChart = null;
-        let weatherEffects = null;
 
-        // Aktuální počasí z API (nebo fallback)
-        const currentWeather = (window.__WEATHER__ && window.__WEATHER__.current) || {
-            weather_code: 0,
-            is_day: 1
-        };
-
-        // === IKONA NA TIMELINE PODLE POČASÍ ===
-        let lastWeatherState = '';
-
-        function applyWeatherIcon(weatherCode, isDay) {
-            const state = weatherCode + '-' + (isDay ? 'd' : 'n');
-            if (state === lastWeatherState) return;
-            lastWeatherState = state;
-
-            let icon, bg;
-
-            if (weatherCode >= 95) {
-                icon = 'bi-cloud-lightning-rain-fill';
-                bg = 'bg-storm';
-            } else if ((weatherCode >= 71 && weatherCode <= 77) || weatherCode === 85 || weatherCode === 86) {
-                icon = 'bi-cloud-snow-fill';
-                bg = 'bg-snow';
-            } else if (weatherCode >= 51 && weatherCode <= 57) {
-                icon = 'bi-cloud-drizzle-fill';
-                bg = 'bg-rain';
-            } else if ((weatherCode >= 61 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82)) {
-                icon = 'bi-cloud-rain-fill';
-                bg = 'bg-rain';
-            } else if (weatherCode === 45 || weatherCode === 48) {
-                icon = 'bi-cloud-fog2-fill';
-                bg = 'bg-fog';
-            } else if (weatherCode >= 2 && weatherCode <= 3) {
-                icon = isDay ? 'bi-cloud-sun-fill' : 'bi-cloud-moon-fill';
-                bg = 'bg-cloudy';
-            } else if (weatherCode === 1) {
-                icon = isDay ? 'bi-cloud-sun-fill' : 'bi-cloud-moon-fill';
-                bg = isDay ? 'bg-partly-day' : 'bg-partly-night';
-            } else {
-                icon = isDay ? 'bi-brightness-high-fill' : 'bi-moon-stars-fill';
-                bg = isDay ? 'bg-clear-day' : 'bg-clear-night';
-            }
-
-            $('#sunIconInner').attr('class', icon);
-            $('#sunIcon').attr('class', 'sun-icon ' + bg);
-        }
-
-        // === ANIMOVANÉ POZADÍ PODLE POČASÍ ===
-        class WeatherEffects {
-            constructor(canvas, type, isDay) {
-                this.canvas = canvas;
-                this.ctx = canvas.getContext('2d');
-                this.type = type;
-                this.isDay = isDay;
-                this.particles = [];
-                this.running = false;
-                this.lastTime = 0;
-                this.flashTimeout = null;
-
-                // Respektovat prefers-reduced-motion
-                if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-                    return;
-                }
-
-                this.resize();
-                window.addEventListener('resize', () => this.resize());
-                document.addEventListener('visibilitychange', () => {
-                    if (document.hidden) this.stop();
-                    else this.start();
-                });
-
-                this.initParticles();
-                this.start();
-            }
-
-            resize() {
-                this.canvas.width = window.innerWidth;
-                this.canvas.height = window.innerHeight;
-                this.initParticles();
-            }
-
-            initParticles() {
-                this.particles = [];
-                const w = this.canvas.width;
-                const h = this.canvas.height;
-                const isMobile = w < 768;
-
-                switch (this.type) {
-                    case 'rain':
-                    case 'thunderstorm': {
-                        const count = this.type === 'thunderstorm'
-                            ? (isMobile ? 110 : 230)
-                            : (isMobile ? 80 : 180);
-                        for (let i = 0; i < count; i++) {
-                            this.particles.push({
-                                x: Math.random() * w,
-                                y: Math.random() * h,
-                                len: 10 + Math.random() * 18,
-                                speed: 8 + Math.random() * 8,
-                                opacity: 0.3 + Math.random() * 0.4,
-                                wind: (Math.random() - 0.5) * 1.8
-                            });
-                        }
-                        break;
-                    }
-                    case 'snow': {
-                        const count = isMobile ? 40 : 90;
-                        for (let i = 0; i < count; i++) {
-                            this.particles.push({
-                                x: Math.random() * w,
-                                y: Math.random() * h,
-                                r: 1.5 + Math.random() * 3,
-                                speed: 0.5 + Math.random() * 1.2,
-                                swayAmp: 0.5 + Math.random() * 1.5,
-                                swayPhase: Math.random() * Math.PI * 2,
-                                swaySpeed: 0.01 + Math.random() * 0.02,
-                                opacity: 0.4 + Math.random() * 0.5
-                            });
-                        }
-                        break;
-                    }
-                    case 'clear-night': {
-                        const count = isMobile ? 60 : 120;
-                        for (let i = 0; i < count; i++) {
-                            this.particles.push({
-                                x: Math.random() * w,
-                                y: Math.random() * h * 0.95,
-                                r: 0.4 + Math.random() * 1.2,
-                                twinkleSpeed: 0.02 + Math.random() * 0.04,
-                                twinklePhase: Math.random() * Math.PI * 2,
-                                baseOpacity: 0.4 + Math.random() * 0.6
-                            });
-                        }
-                        break;
-                    }
-                    case 'cloudy': {
-                        const count = isMobile ? 5 : 9;
-                        for (let i = 0; i < count; i++) {
-                            this.particles.push({
-                                x: Math.random() * w,
-                                y: Math.random() * h * 0.7,
-                                r: 100 + Math.random() * 140,
-                                speed: 0.15 + Math.random() * 0.25,
-                                opacity: 0.07 + Math.random() * 0.09
-                            });
-                        }
-                        break;
-                    }
-                    case 'fog': {
-                        const count = isMobile ? 5 : 8;
-                        for (let i = 0; i < count; i++) {
-                            this.particles.push({
-                                x: Math.random() * w,
-                                y: Math.random() * h,
-                                r: 180 + Math.random() * 120,
-                                speed: 0.1 + Math.random() * 0.2,
-                                opacity: 0.12 + Math.random() * 0.08
-                            });
-                        }
-                        break;
-                    }
-                }
-            }
-
-            start() {
-                if (this.running) return;
-                this.running = true;
-                this.lastTime = performance.now();
-                this.animate();
-                if (this.type === 'thunderstorm') {
-                    this.scheduleFlash();
-                }
-            }
-
-            stop() {
-                this.running = false;
-                if (this.flashTimeout) {
-                    clearTimeout(this.flashTimeout);
-                    this.flashTimeout = null;
-                }
-            }
-
-            scheduleFlash() {
-                if (!this.running) return;
-                const delay = 4000 + Math.random() * 12000;
-                this.flashTimeout = setTimeout(() => {
-                    this.triggerFlash();
-                    this.scheduleFlash();
-                }, delay);
-            }
-
-            triggerFlash() {
-                const el = document.getElementById('lightningFlash');
-                if (!el) return;
-                el.classList.remove('flash');
-                void el.offsetWidth;
-                el.classList.add('flash');
-            }
-
-            animate() {
-                if (!this.running) return;
-
-                const now = performance.now();
-                const dt = Math.min(now - this.lastTime, 50);
-                this.lastTime = now;
-                const speedFactor = dt / 16.67;
-
-                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-
-                switch (this.type) {
-                    case 'rain':
-                    case 'thunderstorm':
-                        this.drawRain(speedFactor);
-                        break;
-                    case 'snow':
-                        this.drawSnow(speedFactor);
-                        break;
-                    case 'clear-night':
-                        this.drawStars(speedFactor);
-                        break;
-                    case 'cloudy':
-                        this.drawBlobs(speedFactor, '220, 220, 230');
-                        break;
-                    case 'fog':
-                        this.drawBlobs(speedFactor, '230, 235, 240');
-                        break;
-                }
-
-                requestAnimationFrame(() => this.animate());
-            }
-
-            drawRain(speedFactor) {
-                const w = this.canvas.width;
-                const h = this.canvas.height;
-
-                this.ctx.lineCap = 'round';
-                this.ctx.lineWidth = 1.2;
-
-                for (const p of this.particles) {
-                    this.ctx.strokeStyle = `rgba(174, 194, 224, ${p.opacity})`;
-                    this.ctx.beginPath();
-                    this.ctx.moveTo(p.x, p.y);
-                    this.ctx.lineTo(p.x + p.wind, p.y + p.len);
-                    this.ctx.stroke();
-
-                    p.y += p.speed * speedFactor;
-                    p.x += p.wind * speedFactor * 0.5;
-
-                    if (p.y > h) {
-                        p.y = -p.len;
-                        p.x = Math.random() * w;
-                    }
-                    if (p.x < -20) p.x = w + 20;
-                    if (p.x > w + 20) p.x = -20;
-                }
-            }
-
-            drawSnow(speedFactor) {
-                const w = this.canvas.width;
-                const h = this.canvas.height;
-
-                for (const p of this.particles) {
-                    p.swayPhase += p.swaySpeed * speedFactor;
-                    const x = p.x + Math.sin(p.swayPhase) * p.swayAmp * 8;
-
-                    this.ctx.fillStyle = this.isDay
-                        ? `rgba(200, 210, 220, ${p.opacity})`
-                        : `rgba(255, 255, 255, ${p.opacity})`;
-                    this.ctx.beginPath();
-                    this.ctx.arc(x, p.y, p.r, 0, Math.PI * 2);
-                    this.ctx.fill();
-
-                    p.y += p.speed * speedFactor;
-
-                    if (p.y > h + 5) {
-                        p.y = -5;
-                        p.x = Math.random() * w;
-                    }
-                }
-            }
-
-            drawStars(speedFactor) {
-                for (const p of this.particles) {
-                    p.twinklePhase += p.twinkleSpeed * speedFactor;
-                    const opacity = p.baseOpacity * (0.6 + 0.4 * Math.sin(p.twinklePhase));
-
-                    this.ctx.fillStyle = `rgba(255, 255, 255, ${opacity})`;
-                    this.ctx.beginPath();
-                    this.ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-                    this.ctx.fill();
-                }
-            }
-
-            drawBlobs(speedFactor, rgb) {
-                const w = this.canvas.width;
-                const h = this.canvas.height;
-
-                for (const p of this.particles) {
-                    const gradient = this.ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r);
-                    gradient.addColorStop(0, `rgba(${rgb}, ${p.opacity})`);
-                    gradient.addColorStop(1, `rgba(${rgb}, 0)`);
-                    this.ctx.fillStyle = gradient;
-                    this.ctx.beginPath();
-                    this.ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-                    this.ctx.fill();
-
-                    p.x += p.speed * speedFactor;
-                    if (p.x - p.r > w) {
-                        p.x = -p.r;
-                        p.y = Math.random() * h * 0.7;
-                    }
-                }
-            }
-        }
-
-        function initWeatherEffects(weatherCode, isDay) {
-            let effect = 'clear-day';
-
-            if (weatherCode >= 95) {
-                effect = 'thunderstorm';
-            } else if ((weatherCode >= 71 && weatherCode <= 77) || weatherCode === 85 || weatherCode === 86) {
-                effect = 'snow';
-            } else if ((weatherCode >= 51 && weatherCode <= 67) || (weatherCode >= 80 && weatherCode <= 82)) {
-                effect = 'rain';
-            } else if (weatherCode === 45 || weatherCode === 48) {
-                effect = 'fog';
-            } else if (weatherCode >= 2) {
-                effect = 'cloudy';
-            } else if (!isDay) {
-                effect = 'clear-night';
-            }
-
-            if (effect === 'clear-day') return; // jasný den – bez částic
-
-            const canvas = document.getElementById('weatherCanvas');
-            if (!canvas) return;
-
-            weatherEffects = new WeatherEffects(canvas, effect, isDay);
-        }
-
-        // === ZBYTEK ===
         function computeDayFactor(now, data) {
             const sunrise = data.sunriseTimestamp;
             const sunset  = data.sunsetTimestamp;
@@ -784,9 +369,9 @@ if ($raw !== false) {
             const sunLeft = Math.max(5, Math.min(95, percent));
             $('#sunIcon').css('left', sunLeft + '%');
 
-            // Ikona na timeline podle počasí + dne/noci
             const isDay = now >= currentData.sunriseTimestamp && now <= currentData.sunsetTimestamp;
-            applyWeatherIcon(currentWeather.weather_code || 0, isDay);
+            $('#sunIconInner').attr('class', isDay ? 'bi bi-brightness-high-fill' : 'bi bi-moon-stars-fill');
+            $('#sunIcon').toggleClass('night', !isDay);
 
             const df = computeDayFactor(now, currentData);
             const night = [11, 26, 58];
@@ -1066,11 +651,6 @@ if ($raw !== false) {
             tick();
             setInterval(tick, 1000);
             renderWeather();
-
-            // Spustit animované pozadí podle aktuálního počasí
-            const weatherCode = currentWeather.weather_code || 0;
-            const isDayNow = currentWeather.is_day === 1 || currentWeather.is_day === true;
-            initWeatherEffects(weatherCode, isDayNow);
 
             setInterval(() => {
                 if (weatherChart && weatherChart.$filteredTimestamps) {
